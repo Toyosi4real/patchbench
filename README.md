@@ -2,22 +2,19 @@
 
 Which AI coding model should you trust with which job? PatchBench gives several models the same broken code, lets them work in a sandbox, and grades the result with tests they never see.
 
-> **Status:** working, with a first small set of results below.
->
-> **How it was made:** built with heavy use of an AI coding agent (Claude Code), including the tasks and their reference solutions.
+## Results
 
-## First results
-
-26 December 2026, through Claude Code without a shell, so neither model could run its code. Eight tasks, three tries each.
+26 December 2026, through Claude Code without a shell, so neither model could run its code. Twelve tasks, three tries each.
 
 | Model | Trials solved | Solve rate (95% interval) | Solved every time | Cost per solve | Median time |
 |---|---|---|---|---|---|
-| Sonnet 5.6 | 24 of 24 | 100% (68% to 100%) | 8 of 8 tasks | $0.05 | 19.2s |
-| Haiku 5.5 | 21 of 24 | 88% (53% to 98%) | 6 of 8 tasks | $0.005 | 23.7s |
+| Sonnet 5.6 | 36 of 36 | 100% (76% to 100%) | 12 of 12 tasks | $0.08 | 28.3s |
+| Haiku 5.5 | 31 of 36 | 86% (58% to 97%) | 8 of 12 tasks | $0.013 | 31.4s |
 
-- **The gap is not statistically clear** (p = 0.5): Haiku slipped on only two of eight tasks.
-- **Haiku's three failures were real bugs in otherwise careful code.** Twice, its concurrency limiter never finished when two running calls both failed. Once, its CSV parser never cleared a held-back carriage return, corrupting input split between `\r` and `\n`.
-- **The tasks are too easy to rank stronger models.** Sonnet solved everything, so harder tasks are needed.
+- **The gap is not statistically clear** (p = 0.125). Haiku slipped on four of twelve tasks.
+- **All five Haiku failures were real bugs.** Twice, its concurrency limiter never finished when two running calls both failed. Once each, its CSV parser never cleared a held-back carriage return, its cron scheduler repeated or misplaced runs around clock changes, and its lock used one private name for both a field and a method, so the file could not load.
+- **Haiku costs about a sixth as much per solved task.** With good tests to catch its slips, it is a sensible first try. Where a subtle bug could go unnoticed, these results favour Sonnet.
+- **Four tasks were added as harder ones, and Sonnet still solved them all.** The set cannot yet rank stronger models.
 
 Costs are what Claude Code reports at API prices. Raw results: [`results/`](results/).
 
@@ -67,12 +64,13 @@ npm run bench -- run --config configs/anthropic-api.json
 - **Model-written code is treated as hostile.** Commands run under the operating system's sandbox: no network, no access to your home folder, other trials or the solutions, and none of your environment variables. The tests in `test/sandbox.test.ts` try to break each rule.
 - **Silence is failure.** Expected test names are known in advance, so a test only counts if it reports a pass. Quitting early gains nothing.
 - **Provider failures are not model failures.** Trials that hit an outage or the spending limit are left out of the score and shown separately.
-- **Uncertainty is shown.** Three tries at one task are not three independent facts, so intervals and comparisons use the number of tasks. With eight tasks they are wide.
+- **Uncertainty is shown.** Three tries at one task are not three independent facts, so intervals and comparisons use the number of tasks. With twelve tasks they are wide.
 - **Refusals count.** Automatic fallback to another model is off, because it would credit one model with another's work.
 
 ## Limits
 
-- Eight small JavaScript tasks say little about large codebases or other languages.
+- Twelve small JavaScript tasks say little about large codebases or other languages.
+- The tasks and reference solutions were written with AI as an assistant (Claude), which could favour Claude models.
 - The tasks are public, so future models may have seen them.
 - Tests run in the same process as the code they check. Code written specifically to forge this bench's results could do so; saved traces make that visible, not impossible.
 - `claude-code` rows use that product's own prompt and tools, without a shell. Compare them with each other, not with API rows. They are confined by Claude Code's restricted mode, not by this project's sandbox.
