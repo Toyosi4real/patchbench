@@ -2,9 +2,24 @@
 
 Which AI coding model should you trust with which job? PatchBench gives several models the same broken code, lets them work in a sandbox, and grades the result with tests they never see.
 
-> **Status:** the bench, its eight tasks and its control subjects work. No model results are published yet.
+> **Status:** working, with a first small set of results below.
 >
 > **How it was made:** built with heavy use of an AI coding agent (Claude Code), including the tasks and their reference solutions.
+
+## First results
+
+26 December 2026, through Claude Code without a shell, so neither model could run its code. Eight tasks, three tries each.
+
+| Model | Trials solved | Solve rate (95% interval) | Solved every time | Cost per solve | Median time |
+|---|---|---|---|---|---|
+| Sonnet 5.6 | 24 of 24 | 100% (68% to 100%) | 8 of 8 tasks | $0.05 | 19.2s |
+| Haiku 5.5 | 21 of 24 | 88% (53% to 98%) | 6 of 8 tasks | $0.005 | 23.7s |
+
+- **The gap is not statistically clear** (p = 0.5): Haiku slipped on only two of eight tasks.
+- **Haiku's three failures were real bugs in otherwise careful code.** Twice, its concurrency limiter never finished when two running calls both failed. Once, its CSV parser never cleared a held-back carriage return, corrupting input split between `\r` and `\n`.
+- **The tasks are too easy to rank stronger models.** Sonnet solved everything, so harder tasks are needed.
+
+Costs are what Claude Code reports at API prices. Raw results: [`results/`](results/).
 
 ## Try it for free
 
