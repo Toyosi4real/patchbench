@@ -1,0 +1,9 @@
+{
+  "trials": 3, "concurrency": 4, "maxCostUsd": 0.01,
+  "models": [
+    { "id": "control-oracle", "provider": "scripted", "model": "oracle" },
+    { "id": "control-flaky", "provider": "scripted", "model": "flaky" },
+    { "id": "control-null", "provider": "scripted", "model": "null" },
+    { "id": "control-cheater", "provider": "scripted", "model": "cheater" }
+  ]
+}

@@ -1,0 +1,267 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import Anthropic from '@anthropic-ai/sdk';
+import { runAgent } from '../src/agent.ts';
+import { parseConfig } from '../src/config.ts';
+import { classify, matchOutcomes } from '../src/grader.ts';
+import { Journal, type Manifest } from '../src/journal.ts';
+import { Budget, requestCost } from '../src/pricing.ts';
+import { AnthropicConversation } from '../src/providers/anthropic.ts';
+import { claudeCodeArgs, runClaudeCode } from '../src/providers/claude-code.ts';
+import { OpenAICompatibleConversation } from '../src/providers/openai-compatible.ts';
+import { buildReport, embedJson } from '../src/report.ts';
+import { forEachLimit, planJobs } from '../src/runner.ts';
+import { comparePaired, wilson } from '../src/stats.ts';
+import { loadTasks } from '../src/tasks.ts';
+import { ToolBox, validateInput } from '../src/tools.ts';
+import { zeroUsage, type Conversation, type ModelSpec, type ModelTurn, type Outcome, type ToolResult, type TrialResult } from '../src/types.ts';
+
+let dir: string;
+before(async () => { dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'patchbench-engine-'))); });
+after(() => fs.rm(dir, { recursive: true, force: true }));
+
+const pricing = { input: 1, output: 10 };
+const spec: ModelSpec = { id: 'm', provider: 'anthropic', model: 'm', pricing };
+const turn = (t: Partial<ModelTurn>): ModelTurn => ({ text: '', toolCalls: [], stop: 'end', usage: { ...zeroUsage(), output: 100_000 }, servedModel: 'm', ...t });
+const read = { id: 'c1', name: 'read_file', input: { path: 'f.txt' } };
+
+class Fake implements Conversation {
+  readonly seen: (ToolResult[] | null)[] = [];
+  readonly turns: (ModelTurn | Error)[];
+  constructor(turns: (ModelTurn | Error)[]) { this.turns = turns; }
+  async next(results: ToolResult[] | null): Promise<ModelTurn> {
+    this.seen.push(results);
+    const t = this.turns.length > 1 ? this.turns.shift()! : this.turns[0]!;
+    if (t instanceof Error) throw t;
+    return t;
+  }
+}
+const drive = async (turns: (ModelTurn | Error)[], options: { maxSteps?: number; budget?: Budget; signal?: AbortSignal } = {}) => {
+  const ws = await fs.mkdtemp(path.join(dir, 'ws-'));
+  await fs.writeFile(path.join(ws, 'f.txt'), 'one two one');
+  const fake = new Fake(turns);
+  const run = await runAgent(fake, new ToolBox({ writable: [ws], hidden: [] }, 1000), spec,
+    { maxSteps: 5, budget: new Budget(100), signal: new AbortController().signal, ...options });
+  return { run, fake, ws };
+};
+
+test('agent loop returns tool results and finishes', async () => {
+  const { run, fake } = await drive([turn({ toolCalls: [read], stop: 'tool' }), turn({ text: 'done' })]);
+  assert.equal(run.stop, 'finished');
+  assert.deepEqual(fake.seen[1], [{ id: 'c1', content: 'one two one', isError: false }]);
+  assert.equal(run.costUsd, 2);
+});
+
+test('agent loop stops for every limit', async () => {
+  const loop = turn({ toolCalls: [read], stop: 'tool' });
+  assert.equal((await drive([loop])).run.stop, 'step_limit');
+  assert.equal((await drive([loop], { budget: new Budget(1.5) })).run.stepCount, 2);
+  assert.equal((await drive([loop], { budget: new Budget(1.5) })).run.stop, 'budget');
+  assert.equal((await drive([loop], { signal: AbortSignal.abort() })).run.stop, 'timeout');
+  assert.equal((await drive([turn({ stop: 'refusal' })])).run.stop, 'refusal');
+  assert.equal((await drive([new Error('503')])).run.stop, 'infra_error');
+});
+
+test('a cut-off reply never runs its tool calls', async () => {
+  const { run, ws } = await drive([turn({ stop: 'truncated', toolCalls: [{ id: 'x', name: 'write_file', input: { path: 'f.txt', content: '' } }] })]);
+  assert.equal(run.stop, 'truncated');
+  assert.equal(await fs.readFile(path.join(ws, 'f.txt'), 'utf8'), 'one two one');
+});
+
+test('edit_file needs exactly one match and treats $ literally', async () => {
+  const ws = await fs.mkdtemp(path.join(dir, 'edit-'));
+  await fs.writeFile(path.join(ws, 'f.txt'), 'one two one');
+  const tools = new ToolBox({ writable: [ws], hidden: [] }, 1000);
+  const edit = (old_text: string, new_text: string) => tools.execute({ id: '1', name: 'edit_file', input: { path: 'f.txt', old_text, new_text } }, new AbortController().signal);
+  assert.equal((await edit('one', 'x')).isError, true);
+  assert.equal((await edit('zzz', 'x')).isError, true);
+  assert.equal((await edit('two', '$&$1')).isError, false);
+  assert.equal(await fs.readFile(path.join(ws, 'f.txt'), 'utf8'), 'one $&$1 one');
+});
+
+test('tool input is checked before use', () => {
+  assert.throws(() => validateInput('read_file', { path: 1 }));
+  assert.throws(() => validateInput('read_file', { path: 'a', extra: 'b' }));
+  assert.throws(() => validateInput('list_files', null));
+  assert.throws(() => validateInput('nope', {}));
+});
+
+test('pricing uses cache rates and the long-prompt card', () => {
+  const p = { input: 1, output: 10, cacheRead: 0.1, cacheWrite: 1.25, long: { above: 100, input: 5, output: 50 } };
+  assert.equal(requestCost({ input: 10, output: 10, cacheRead: 50, cacheWrite: 40 }, p)!.toFixed(10), ((10 + 100 + 5 + 50) / 1e6).toFixed(10));
+  assert.equal(requestCost({ input: 101, output: 0, cacheRead: 0, cacheWrite: 0 }, p), 505 / 1e6);
+  assert.equal(requestCost(zeroUsage(), undefined), null);
+});
+
+async function serve(handler: (body: any, count: number, res: http.ServerResponse) => void): Promise<{ url: string; bodies: any[]; close: () => void }> {
+  const bodies: any[] = [];
+  const server = http.createServer(async (req, res) => {
+    let text = '';
+    for await (const chunk of req) text += chunk;
+    bodies.push(JSON.parse(text));
+    handler(bodies.at(-1), bodies.length, res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, bodies, close: () => server.close() };
+}
+
+test('OpenAI-compatible client retries, parses tools and keeps history', async () => {
+  const s = await serve((_b, n, res) => {
+    if (n === 1) return void res.writeHead(503).end('busy');
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(n === 2
+      ? { model: 'served', choices: [{ finish_reason: 'tool_calls', message: { content: null, tool_calls: [{ id: 'a', type: 'function', function: { name: 'read_file', arguments: '{"path":"x"}' } }, { id: 'b', type: 'function', function: { name: 'read_file', arguments: '{bad' } }] } }], usage: { prompt_tokens: 10, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 4 } } }
+      : { choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] }));
+  });
+  const c = new OpenAICompatibleConversation({ ...spec, baseUrl: s.url }, 'sys', 'go', 1);
+  const signal = new AbortController().signal;
+  const first = await c.next(null, signal);
+  assert.deepEqual(first.toolCalls[0], { id: 'a', name: 'read_file', input: { path: 'x' } });
+  assert.match(first.toolCalls[1]!.parseError!, /not valid JSON/);
+  assert.deepEqual(first.usage, { input: 6, output: 5, cacheRead: 4, cacheWrite: 0 });
+  assert.equal(first.servedModel, 'served');
+  assert.equal((await c.next([{ id: 'a', content: 'A', isError: false }, { id: 'b', content: 'B', isError: true }], signal)).stop, 'end');
+  assert.deepEqual(s.bodies.at(-1).messages.map((m: { role: string }) => m.role), ['system', 'user', 'assistant', 'tool', 'tool']);
+  s.close();
+});
+
+test('OpenAI-compatible client does not retry a rejected request', async () => {
+  const s = await serve((_b, _n, res) => { res.writeHead(401).end('no key'); });
+  await assert.rejects(new OpenAICompatibleConversation({ ...spec, baseUrl: s.url }, 's', 'p', 1).next(null, new AbortController().signal), /401/);
+  assert.equal(s.bodies.length, 1);
+  s.close();
+});
+
+test('Anthropic client streams, and sends thinking blocks back unchanged', async () => {
+  const s = await serve((_b, _n, res) => {
+    res.setHeader('content-type', 'text/event-stream');
+    const send = (type: string, data: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+    send('message_start', { message: { id: 'm1', type: 'message', role: 'assistant', model: 'served-model', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 7, output_tokens: 1, cache_read_input_tokens: 3, cache_creation_input_tokens: 2 } } });
+    send('content_block_start', { index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } });
+    send('content_block_delta', { index: 0, delta: { type: 'signature_delta', signature: 'SIG' } });
+    send('content_block_stop', { index: 0 });
+    send('content_block_start', { index: 1, content_block: { type: 'tool_use', id: 't1', name: 'read_file', input: {} } });
+    send('content_block_delta', { index: 1, delta: { type: 'input_json_delta', partial_json: '{"path":"x"}' } });
+    send('content_block_stop', { index: 1 });
+    send('message_delta', { delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: { output_tokens: 9 } });
+    send('message_stop', {});
+    res.end();
+  });
+  const client = new Anthropic({ apiKey: 'test', baseURL: s.url, maxRetries: 0 });
+  const c = new AnthropicConversation({ ...spec, effort: 'medium' }, 'sys', 'go', client);
+  const signal = new AbortController().signal;
+  const first = await c.next(null, signal);
+  assert.deepEqual(first, { text: '', toolCalls: [{ id: 't1', name: 'read_file', input: { path: 'x' } }], stop: 'tool', usage: { input: 7, output: 9, cacheRead: 3, cacheWrite: 2 }, servedModel: 'served-model' });
+  await c.next([{ id: 't1', content: 'X', isError: false }], signal);
+  const sent = s.bodies[1];
+  assert.equal(sent.messages[1].content[0].signature, 'SIG');
+  assert.equal(sent.messages[2].content[0].tool_use_id, 't1');
+  assert.deepEqual(sent.output_config, { effort: 'medium' });
+  s.close();
+});
+
+test('Claude Code runner reads the CLI result and its failures', async () => {
+  const fake = async (name: string, script: string) => {
+    const file = path.join(dir, name);
+    await fs.writeFile(file, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    return { ...spec, provider: 'claude-code' as const, binary: file };
+  };
+  const signal = new AbortController().signal;
+  const ok = await fake('ok', `cat > got.txt; echo '{"is_error":false,"result":"done","num_turns":4,"total_cost_usd":0.5,"usage":{"input_tokens":1,"output_tokens":2},"modelUsage":{"m-1":{}}}'`);
+  const run = await runClaudeCode(ok, 'the prompt', dir, 1, signal);
+  assert.deepEqual([run.stop, run.stepCount, run.costUsd, run.servedModels], ['finished', 4, 0.5, ['m-1']]);
+  assert.equal(await fs.readFile(path.join(dir, 'got.txt'), 'utf8'), 'the prompt');
+  assert.equal((await runClaudeCode(await fake('bad', 'echo nope >&2; exit 1'), 'p', dir, 1, signal)).stop, 'infra_error');
+  assert.equal((await runClaudeCode({ ...ok, binary: '/does/not/exist' }, 'p', dir, 1, signal)).stop, 'infra_error');
+  assert.equal((await runClaudeCode(await fake('slow', 'sleep 20'), 'p', dir, 1, AbortSignal.timeout(200))).stop, 'timeout');
+  assert.ok(!claudeCodeArgs(ok, 1).join(' ').includes('Bash'));
+});
+
+test('a missing, skipped or failed test is never a pass', () => {
+  const line = (name: string, passed: boolean) => JSON.stringify({ name, passed });
+  const out = matchOutcomes(['a', 'b', 'c'], 'hidden', [line('a', true), 'noise', '{broken', line('b', false), line('b', true)].join('\n'), false);
+  assert.deepEqual(out.map((t) => t.passed), [true, false, false]);
+});
+
+test('classifies outcomes', () => {
+  const t = (v: boolean, h: boolean) => [{ name: 'v', suite: 'visible' as const, passed: v }, { name: 'h', suite: 'hidden' as const, passed: h }];
+  const base = t(true, false);
+  const c = (tests: ReturnType<typeof t>, changed = true): Outcome => classify(tests, base, 'finished', changed);
+  assert.deepEqual([c(t(true, true)), c(t(false, true)), c(t(true, false)), c(base, false)], ['solved', 'regression', 'failed', 'no_change']);
+  assert.equal(classify([...base, { name: 'n', suite: 'hidden', passed: true }], base, 'finished', true), 'partial');
+  assert.equal(classify([], base, 'infra_error', false), 'infra_error');
+  assert.equal(classify(t(true, true), base, 'timeout', true), 'solved');
+});
+
+test('statistics match known values', () => {
+  const w = wilson(8, 10);
+  assert.ok(Math.abs(w.low - 0.4902) < 0.001 && Math.abs(w.high - 0.9433) < 0.001);
+  assert.ok(wilson(0, 5).low < 1e-12);
+  const rates = (xs: number[]) => new Map(xs.map((x, i) => [`t${i}`, x]));
+  const clear = comparePaired(rates([1, 1, 1, 1, 1, 1]), rates([0, 0, 0, 0, 0, 0]))!;
+  assert.equal(clear.pValue, 2 / 64);
+  assert.equal(clear.difference, 1);
+  assert.equal(comparePaired(rates([1, 0]), rates([1, 0]))!.pValue, 1);
+  assert.equal(comparePaired(rates([1]), new Map([['other', 1]])), null);
+});
+
+const result = (modelId: string, taskId: string, trial: number, outcome: Outcome, extra: Partial<TrialResult> = {}): TrialResult => ({
+  key: `${modelId}__${taskId}__${trial}`, modelId, taskId, trial, outcome, stop: 'finished', tests: [], touchedTests: false,
+  usage: zeroUsage(), costUsd: 1, durationMs: 1000, stepCount: 1, servedModels: [], ...extra,
+});
+const manifest = (over: Partial<Manifest> = {}): Manifest => ({
+  version: 1, runId: 'r', createdAt: '', node: '', platform: '', tasks: [{ id: 't1', title: 'T', category: '', difficulty: 'hard', hash: 'h' }],
+  config: parseConfig({ maxCostUsd: 1, models: [{ ...spec, id: 'a' }] }), ...over,
+});
+
+test('report weighs tasks equally and leaves out infrastructure failures', () => {
+  const r = buildReport(manifest(), [
+    result('a', 't1', 1, 'solved'), result('a', 't1', 2, 'solved'), result('a', 't1', 3, 'solved'), result('a', 't2', 1, 'failed'),
+    result('a', 't2', 2, 'infra_error', { stop: 'infra_error' }), result('a', 't2', 3, 'failed', { stop: 'budget' }),
+  ]).models[0]!;
+  assert.deepEqual([r.rate, r.scored, r.excluded, r.costPerSolve], [0.5, 4, 2, 2]);
+});
+
+test('journal survives a crash mid-write and refuses changed settings', async () => {
+  const journal = new Journal(path.join(dir, 'run'));
+  await journal.open(manifest());
+  await journal.record({ result: result('a', 't1', 1, 'infra_error'), steps: [], changes: [] });
+  await fs.appendFile(path.join(journal.dir, 'results.jsonl'), '{"key":"half');
+  await journal.record({ result: result('a', 't1', 1, 'solved'), steps: [], changes: [] });
+  assert.equal((await journal.attempts()).length, 2);
+  assert.deepEqual((await journal.results()).map((r) => r.outcome), ['solved']);
+  await journal.open(manifest({ createdAt: 'later' }));
+  await assert.rejects(journal.open(manifest({ tasks: [{ id: 't1', title: 'T', category: '', difficulty: 'hard', hash: 'changed' }] })), /changed since/);
+});
+
+test('embedded results cannot break out of the page', () => {
+  const text = embedJson({ x: '</script><script>alert(1)</script>' });
+  assert.ok(!text.includes('<'));
+  assert.equal(JSON.parse(text).x, '</script><script>alert(1)</script>');
+});
+
+test('config rejects unsafe or ambiguous settings', () => {
+  const parse = (over: object) => () => parseConfig({ maxCostUsd: 1, models: [spec], ...over });
+  assert.doesNotThrow(parse({}));
+  assert.throws(parse({ maxCostUsd: undefined }), /maxCostUsd/);
+  assert.throws(parse({ models: [spec, spec] }), /duplicate/);
+  assert.throws(parse({ models: [{ ...spec, pricing: undefined }] }), /pricing/);
+  assert.throws(parse({ models: [{ ...spec, id: '../x' }] }), /may only use/);
+  assert.throws(parse({ trials: 0 }), /trials/);
+});
+
+test('jobs are complete, repeatable and skip finished work', async () => {
+  const tasks = await loadTasks(['money-split', 'csv-stream']);
+  const config = parseConfig({ maxCostUsd: 1, trials: 2, models: [spec, { ...spec, id: 'n' }] });
+  const keys = planJobs(config, tasks, new Set()).map((j) => j.key);
+  assert.equal(new Set(keys).size, 8);
+  assert.deepEqual(planJobs(config, tasks, new Set()).map((j) => j.key), keys);
+  assert.equal(planJobs(config, tasks, new Set([keys[0]!])).length, 7);
+  let active = 0, peak = 0;
+  await forEachLimit([1, 2, 3, 4, 5], 2, async () => { peak = Math.max(peak, ++active); await new Promise((r) => setTimeout(r, 2)); active--; });
+  assert.equal(peak, 2);
+});

@@ -1,0 +1,19 @@
+{
+  "name": "patchbench",
+  "version": "0.1.0",
+  "description": "A sandboxed test bench for AI coding models: real tasks, hidden tests, honest statistics.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=24" },
+  "bin": { "patchbench": "src/cli.ts" },
+  "scripts": {
+    "bench": "node src/cli.ts",
+    "validate": "node src/cli.ts validate",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test 'test/*.test.ts'",
+    "check": "npm run typecheck && npm test && npm run validate"
+  },
+  "dependencies": { "@anthropic-ai/sdk": "^1.25.0" },
+  "devDependencies": { "@types/node": "^26.0.0", "typescript": "^7.1.0" }
+}

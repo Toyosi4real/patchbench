@@ -1,0 +1,79 @@
+#!/usr/bin/env node
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { loadConfig } from './config.ts';
+import { Journal } from './journal.ts';
+import { buildReport, dollars, textReport, writeDashboard } from './report.ts';
+import { forEachLimit, runBench, withTempRoot } from './runner.ts';
+import { detectSandbox } from './sandbox.ts';
+import { loadTasks, PROJECT_ROOT } from './tasks.ts';
+import { validateTask } from './validate.ts';
+
+const HELP = `patchbench: test AI coding models on real tasks with hidden tests
+
+  validate                 Check that every task is fair and solvable
+  list                     List the tasks
+  run --config <file>      Run the bench, or continue a run that stopped
+      --run <name>         Name of the run (default: the config file's name)
+      --tasks <a,b>        Only these tasks
+  report --run <name>      Print the results and rebuild the dashboard
+`;
+
+const runDirectory = (name: string): string => {
+  if (!/^[\w.-]+$/.test(name) || /^\.+$/.test(name)) throw new Error('Run names may only use letters, digits, dot, dash and underscore');
+  return path.join(PROJECT_ROOT, 'runs', name);
+};
+
+async function report(name: string): Promise<void> {
+  const journal = new Journal(runDirectory(name));
+  const result = buildReport(await journal.manifest(), await journal.results());
+  console.log(`\n${textReport(result)}\n\nDashboard: ${await writeDashboard(journal, result)}`);
+}
+
+async function main(): Promise<void> {
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    options: { config: { type: 'string' }, run: { type: 'string' }, tasks: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+  });
+  const command = positionals[0];
+  if (values.help || !command) return void console.log(HELP);
+  const taskFilter = values.tasks?.split(',');
+
+  switch (command) {
+    case 'list':
+      for (const t of await loadTasks(taskFilter)) console.log(`${t.id.padEnd(16)} ${t.difficulty.padEnd(7)} ${t.category.padEnd(16)} ${t.title}`);
+      return;
+    case 'validate': {
+      const tasks = await loadTasks(taskFilter);
+      let bad = 0;
+      await withTempRoot((root) => forEachLimit(tasks, 4, async (task) => {
+        const { problems } = await validateTask(task, root);
+        console.log(`${problems.length ? 'BAD ' : 'ok  '} ${task.id} (${task.visibleTests.length} visible, ${task.hiddenTests.length} hidden tests)`);
+        for (const p of problems) console.log(`       ${p}`);
+        if (problems.length) bad++;
+      }));
+      if (bad) process.exitCode = 1;
+      return;
+    }
+    case 'run': {
+      if (!values.config) throw new Error('run needs --config <file>');
+      if (!detectSandbox()) throw new Error('No sandbox available. Use macOS, or install bubblewrap (bwrap) on Linux.');
+      const name = values.run ?? path.basename(values.config, '.json');
+      const { spent, notStarted } = await runBench(name, runDirectory(name), await loadConfig(values.config), await loadTasks(taskFilter), console.log);
+      await report(name);
+      console.log(`Spent so far: ${dollars(spent)}`);
+      if (notStarted) process.exitCode = 2;
+      return;
+    }
+    case 'report':
+      if (!values.run) throw new Error('report needs --run <name>');
+      return await report(values.run);
+    default:
+      throw new Error(`Unknown command: ${command}\n\n${HELP}`);
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+});

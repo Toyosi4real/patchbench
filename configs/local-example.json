@@ -1,0 +1,7 @@
+{
+  "trials": 3, "concurrency": 1, "maxCostUsd": 1,
+  "models": [
+    { "id": "my-local-model", "provider": "openai-compatible", "model": "REPLACE_WITH_MODEL_NAME",
+      "baseUrl": "http://localhost:11434/v1", "pricing": { "input": 0, "output": 0 } }
+  ]
+}

@@ -1,0 +1,123 @@
+import { spawn } from 'node:child_process';
+import { existsSync, realpathSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+export interface SandboxSpec {
+  /** The only directories the command may write to. The first is its working directory. */
+  writable: string[];
+  /** Extra directories it may read, overriding `hidden`. */
+  readable?: string[];
+  /** Directories it must not read. The home folder is always hidden. */
+  hidden: string[];
+}
+
+export interface CommandResult {
+  code: number | null;
+  output: string;
+  timedOut: boolean;
+  truncated: boolean;
+}
+
+export type SandboxKind = 'seatbelt' | 'bubblewrap';
+
+export function detectSandbox(): SandboxKind | null {
+  if (process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec')) return 'seatbelt';
+  if (process.platform === 'linux') {
+    for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+      if (dir && existsSync(path.join(dir, 'bwrap'))) return 'bubblewrap';
+    }
+  }
+  return null;
+}
+
+const real = (p: string): string => (existsSync(p) ? realpathSync(p) : path.resolve(p));
+const nodeBinary = realpathSync(process.execPath);
+const nodePrefix = path.dirname(path.dirname(nodeBinary));
+
+/** Seatbelt applies the last matching rule, so order matters: broad denials, then exceptions. */
+export function seatbeltProfile(spec: SandboxSpec): string {
+  const sub = (p: string): string => `(subpath ${JSON.stringify(real(p))})`;
+  const all = (paths: string[]): string => paths.map(sub).join(' ');
+  return [
+    '(version 1)',
+    '(allow default)',
+    '(deny network*)',
+    // Without this a command could ask launchd or LaunchServices to start an unsandboxed process.
+    '(deny mach-lookup)',
+    '(deny appleevent-send)',
+    '(deny signal)',
+    '(allow signal (target same-sandbox))',
+    '(deny file-write*)',
+    `(deny file-read* ${all([os.homedir(), ...spec.hidden])})`,
+    // Path resolution needs to stat parent folders; this exposes no file contents.
+    '(allow file-read-metadata)',
+    `(allow file-read* ${all([nodePrefix, ...(spec.readable ?? []), ...spec.writable])})`,
+    `(allow file-write* ${all(spec.writable)} (literal "/dev/null"))`,
+  ].join('\n');
+}
+
+export function bubblewrapArgs(spec: SandboxSpec): string[] {
+  const args = ['--unshare-all', '--die-with-parent', '--new-session', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp'];
+  // An allowlist: anything not bound here, including the home folder, does not exist inside.
+  for (const dir of ['/usr', '/bin', '/lib', '/lib64', '/etc/alternatives']) args.push('--ro-bind-try', dir, dir);
+  args.push('--ro-bind', nodePrefix, nodePrefix);
+  for (const dir of spec.readable ?? []) args.push('--ro-bind', real(dir), real(dir));
+  for (const dir of spec.writable) args.push('--bind', real(dir), real(dir));
+  return [...args, '--chdir', real(spec.writable[0]!)];
+}
+
+const MAX_OUTPUT = 200_000;
+
+export async function runSandboxed(
+  argv: string[], spec: SandboxSpec, timeoutMs: number, signal?: AbortSignal,
+): Promise<CommandResult> {
+  const kind = detectSandbox();
+  if (!kind) throw new Error('No sandbox available. Use macOS, or install bubblewrap (bwrap) on Linux.');
+  const cwd = spec.writable[0]!;
+  const [command, args] = kind === 'seatbelt'
+    ? ['/usr/bin/sandbox-exec', ['-p', seatbeltProfile(spec), ...argv]]
+    : ['bwrap', [...bubblewrapArgs(spec), ...argv]];
+
+  return await new Promise((resolve, reject) => {
+    const child = spawn(command as string, args as string[], {
+      cwd,
+      detached: true, // its own process group, so a timeout can kill everything it started
+      stdio: ['ignore', 'pipe', 'pipe'],
+      // A fresh environment: API keys in the parent process must never reach model-written code.
+      env: {
+        PATH: [path.dirname(nodeBinary), '/usr/bin', '/bin'].join(path.delimiter),
+        HOME: real(spec.writable[1] ?? cwd),
+        TMPDIR: real(spec.writable[1] ?? cwd),
+        LANG: 'en_US.UTF-8', TZ: 'UTC', NO_COLOR: '1', CI: '1',
+      },
+    });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let truncated = false;
+    let timedOut = false;
+    const collect = (chunk: Buffer): void => {
+      const room = MAX_OUTPUT - size;
+      if (chunk.length > room) truncated = true;
+      if (room > 0) { chunks.push(chunk.subarray(0, room)); size += Math.min(room, chunk.length); }
+    };
+    const killGroup = (): void => {
+      try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ }
+    };
+    const timer = setTimeout(() => { timedOut = true; killGroup(); }, timeoutMs);
+    const onAbort = (): void => { timedOut = true; killGroup(); };
+    if (signal?.aborted) onAbort(); else signal?.addEventListener('abort', onAbort, { once: true });
+    child.stdout.on('data', collect);
+    child.stderr.on('data', collect);
+    // On exit, kill background children too. They may hold the pipes open and outlive the command.
+    child.on('exit', killGroup);
+    child.on('error', (error) => { clearTimeout(timer); reject(error); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      resolve({ code, output: Buffer.concat(chunks).toString('utf8'), timedOut, truncated });
+    });
+  });
+}
+
+export const nodeExecutable = nodeBinary;

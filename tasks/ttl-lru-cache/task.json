@@ -1,0 +1,5 @@
+{
+  "title": "Fix a cache that evicts the wrong entries",
+  "category": "debugging",
+  "difficulty": "medium"
+}

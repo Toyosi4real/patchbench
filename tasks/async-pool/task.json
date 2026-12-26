@@ -1,0 +1,5 @@
+{
+  "title": "Make a concurrency limiter fail safely",
+  "category": "concurrency",
+  "difficulty": "hard"
+}

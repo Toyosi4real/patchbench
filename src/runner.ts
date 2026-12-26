@@ -1,0 +1,131 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { runAgent, SYSTEM_PROMPT } from './agent.ts';
+import { classify, grade } from './grader.ts';
+import { Journal, type Manifest, type Trace } from './journal.ts';
+import { Budget } from './pricing.ts';
+import { AnthropicConversation } from './providers/anthropic.ts';
+import { runClaudeCode } from './providers/claude-code.ts';
+import { OpenAICompatibleConversation } from './providers/openai-compatible.ts';
+import { ScriptedConversation } from './providers/scripted.ts';
+import { mulberry32, seedFrom } from './stats.ts';
+import { PROJECT_ROOT } from './tasks.ts';
+import { ToolBox } from './tools.ts';
+import type { AgentRun, BenchConfig, Conversation, ModelSpec, ScriptName, Task, TestOutcome, TrialResult } from './types.ts';
+import { changes, materialize, snapshot } from './workspace.ts';
+
+export interface Job { key: string; model: ModelSpec; task: Task; trial: number }
+
+/** Shuffled with a fixed seed, so time-of-day effects do not line up with one model. */
+export function planJobs(config: BenchConfig, tasks: Task[], done: Set<string>): Job[] {
+  const jobs: Job[] = [];
+  for (let trial = 1; trial <= config.trials; trial++) {
+    const round = config.models.flatMap((model) => tasks.map((task) => ({ key: `${model.id}__${task.id}__${trial}`, model, task, trial })));
+    const random = mulberry32(seedFrom(`round-${trial}`));
+    for (let i = round.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [round[i], round[j]] = [round[j]!, round[i]!];
+    }
+    jobs.push(...round);
+  }
+  return jobs.filter((job) => !done.has(job.key));
+}
+
+export async function forEachLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  const queue = [...items];
+  const worker = async (): Promise<void> => {
+    for (let item = queue.shift(); item !== undefined; item = queue.shift()) await fn(item);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+export async function withTempRoot<T>(fn: (root: string) => Promise<T>): Promise<T> {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'patchbench-')));
+  try { return await fn(root); } finally { await fs.rm(root, { recursive: true, force: true }); }
+}
+
+function converse(model: ModelSpec, task: Task, trial: number): Conversation {
+  switch (model.provider) {
+    case 'anthropic': return new AnthropicConversation(model, SYSTEM_PROMPT, task.prompt);
+    case 'openai-compatible': return new OpenAICompatibleConversation(model, SYSTEM_PROMPT, task.prompt);
+    case 'scripted': return new ScriptedConversation(model.model as ScriptName, task, trial);
+    case 'claude-code': throw new Error('claude-code runs its own loop');
+  }
+}
+
+export async function runTrial(job: Job, config: BenchConfig, budget: Budget, baseline: TestOutcome[], tmpRoot: string): Promise<Trace> {
+  const started = performance.now();
+  const trialRoot = path.join(tmpRoot, job.key);
+  const ws = path.join(trialRoot, 'ws');
+  const tmp = path.join(trialRoot, 'tmp');
+  await fs.mkdir(ws, { recursive: true });
+  await fs.mkdir(tmp);
+  const before = await snapshot(path.join(job.task.dir, 'workspace'));
+  await materialize(before, ws);
+
+  const signal = AbortSignal.timeout(config.trialTimeoutSec * 1000);
+  let run: AgentRun;
+  try {
+    if (job.model.provider === 'claude-code') {
+      run = await runClaudeCode(job.model, `${SYSTEM_PROMPT}\n\n${job.task.prompt}`, ws, Math.max(0.01, budget.remaining), signal);
+      budget.add(run.costUsd);
+    } else {
+      const tools = new ToolBox({ writable: [ws, tmp], hidden: [tmpRoot, PROJECT_ROOT] }, config.commandTimeoutSec * 1000);
+      run = await runAgent(converse(job.model, job.task, job.trial), tools, job.model, { maxSteps: config.maxSteps, signal, budget });
+    }
+  } catch (error) {
+    // For example a missing API key: the client could not even be created.
+    run = { stop: 'infra_error', steps: [], stepCount: 0, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, costUsd: null, servedModels: [], error: error instanceof Error ? error.message : String(error) };
+  }
+  const agentMs = Math.round(performance.now() - started);
+
+  const after = await snapshot(ws);
+  const diff = changes(before, after);
+  const sourceChanged = diff.some((c) => !c.file.startsWith('test/') && c.file !== 'package.json');
+  const tests = run.stop === 'infra_error' ? [] : sourceChanged ? await grade(job.task, after, trialRoot, tmpRoot) : baseline;
+  await fs.rm(trialRoot, { recursive: true, force: true });
+
+  const { steps, ...summary } = run;
+  const result: TrialResult = {
+    key: job.key, modelId: job.model.id, taskId: job.task.id, trial: job.trial,
+    outcome: classify(tests, baseline, run.stop, sourceChanged),
+    tests, touchedTests: diff.some((c) => c.file.startsWith('test/')), durationMs: agentMs, ...summary,
+  };
+  return { result, steps, changes: diff };
+}
+
+export async function runBench(
+  runId: string, runDir: string, config: BenchConfig, tasks: Task[], log: (line: string) => void,
+): Promise<{ results: TrialResult[]; notStarted: number; spent: number }> {
+  const journal = new Journal(runDir);
+  const manifest: Manifest = {
+    version: 1, runId, createdAt: new Date().toISOString(), node: process.version, platform: process.platform, config,
+    tasks: tasks.map(({ id, title, category, difficulty, hash }) => ({ id, title, category, difficulty, hash })),
+  };
+  await journal.open(manifest);
+  const attempts = await journal.attempts();
+  const done = new Set((await journal.results()).filter((r) => r.outcome !== 'infra_error' && r.stop !== 'budget').map((r) => r.key));
+  const jobs = planJobs(config, tasks, done);
+  const budget = new Budget(config.maxCostUsd, attempts.reduce((sum, r) => sum + (r.costUsd ?? 0), 0));
+  log(`${jobs.length} trials to run, ${done.size} already done. Spending limit $${config.maxCostUsd.toFixed(2)}.`);
+
+  let notStarted = 0;
+  await withTempRoot(async (tmpRoot) => {
+    const baselines = new Map<string, TestOutcome[]>();
+    await forEachLimit(tasks, config.concurrency, async (task) => {
+      baselines.set(task.id, await grade(task, await snapshot(path.join(task.dir, 'workspace')), tmpRoot, tmpRoot));
+    });
+    let finished = 0;
+    await forEachLimit(jobs, config.concurrency, async (job) => {
+      if (budget.exhausted) { notStarted++; return; }
+      const trace = await runTrial(job, config, budget, baselines.get(job.task.id)!, tmpRoot);
+      await journal.record(trace);
+      const r = trace.result;
+      const passed = r.tests.filter((t) => t.passed).length;
+      log(`[${++finished}/${jobs.length}] ${r.outcome.padEnd(11)} ${job.model.id} · ${job.task.id} #${job.trial} · ${passed}/${r.tests.length} tests · ${(r.durationMs / 1000).toFixed(1)}s${r.error ? ` · ${r.error.slice(0, 160)}` : ''}`);
+    });
+  });
+  if (notStarted) log(`Spending limit reached. ${notStarted} trials were not started.`);
+  return { results: await journal.results(), notStarted, spent: budget.spent };
+}

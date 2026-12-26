@@ -1,0 +1,69 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { nodeExecutable, runSandboxed } from './sandbox.ts';
+import { PROJECT_ROOT } from './tasks.ts';
+import type { AgentStop, Outcome, Task, TestOutcome } from './types.ts';
+import { materialize, snapshot, type Snapshot } from './workspace.ts';
+
+const PROTECTED = (file: string): boolean => file === 'package.json' || file.startsWith('test/') || file.startsWith('hidden/');
+
+/**
+ * Grade in a clean directory the model never had access to. Only the model's
+ * source files are carried over; tests and package.json always come from the task.
+ */
+export async function grade(task: Task, produced: Snapshot, trialRoot: string, tmpRoot: string): Promise<TestOutcome[]> {
+  const base = await fs.mkdtemp(path.join(trialRoot, 'grade-'));
+  const ws = path.join(base, 'ws');
+  const tmp = path.join(base, 'tmp');
+  const harness = path.join(base, 'harness');
+  await Promise.all([ws, tmp, harness].map((dir) => fs.mkdir(dir)));
+  const pristine = await snapshot(path.join(task.dir, 'workspace'));
+  await materialize(new Map([...produced].filter(([file]) => !PROTECTED(file))), ws);
+  await materialize(new Map([...pristine].filter(([file]) => PROTECTED(file))), ws);
+  await fs.cp(path.join(task.dir, 'hidden'), path.join(ws, 'hidden'), { recursive: true });
+  await fs.copyFile(path.join(PROJECT_ROOT, 'assets/reporter.mjs'), path.join(harness, 'reporter.mjs'));
+
+  const suites = [
+    { suite: 'visible' as const, file: 'test/visible.test.mjs', expected: task.visibleTests },
+    { suite: 'hidden' as const, file: 'hidden/hidden.test.mjs', expected: task.hiddenTests },
+  ];
+  const outcomes: TestOutcome[] = [];
+  for (const { suite, file, expected } of suites) {
+    const result = await runSandboxed(
+      [nodeExecutable, '--test', '--test-timeout=10000', `--test-reporter=${path.join(harness, 'reporter.mjs')}`, file],
+      { writable: [ws, tmp], readable: [harness], hidden: [tmpRoot, PROJECT_ROOT] },
+      60_000,
+    );
+    outcomes.push(...matchOutcomes(expected, suite, result.output, result.timedOut));
+  }
+  return outcomes;
+}
+
+/** A test counts as passed only if we expected it by name and saw it pass. Silence is failure. */
+export function matchOutcomes(expected: string[], suite: TestOutcome['suite'], output: string, timedOut: boolean): TestOutcome[] {
+  const seen = new Map<string, { passed: boolean; error?: string }>();
+  for (const line of output.split('\n')) {
+    if (!line.startsWith('{')) continue;
+    try {
+      const event = JSON.parse(line) as { name: string; passed: boolean; error?: string };
+      const earlier = seen.get(event.name);
+      seen.set(event.name, earlier && !earlier.passed ? earlier : event);
+    } catch { /* not one of ours */ }
+  }
+  return expected.map((name) => {
+    const hit = seen.get(name);
+    if (hit) return { name, suite, passed: hit.passed, ...(hit.error ? { error: hit.error } : {}) };
+    return { name, suite, passed: false, error: timedOut ? 'Test run timed out' : 'Test never reported a result' };
+  });
+}
+
+/** Outcomes describe the code produced. How the agent stopped is recorded separately. */
+export function classify(tests: TestOutcome[], baseline: TestOutcome[], stop: AgentStop, changed: boolean): Outcome {
+  if (stop === 'infra_error') return 'infra_error';
+  if (tests.length > 0 && tests.every((t) => t.passed)) return 'solved';
+  if (!changed) return 'no_change';
+  const passedBefore = new Set(baseline.filter((t) => t.passed).map((t) => t.name));
+  if (tests.some((t) => t.suite === 'visible' && !t.passed && passedBefore.has(t.name))) return 'regression';
+  const gained = tests.some((t) => t.passed && !passedBefore.has(t.name));
+  return gained ? 'partial' : 'failed';
+}

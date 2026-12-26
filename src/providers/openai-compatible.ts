@@ -1,0 +1,83 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import { TOOLS } from '../tools.ts';
+import type { Conversation, ModelSpec, ModelTurn, ToolCall, ToolResult } from '../types.ts';
+
+interface WireToolCall { id: string; type: 'function'; function: { name: string; arguments: string } }
+interface WireResponse {
+  model?: string;
+  choices?: { finish_reason: string | null; message: { content?: string | null; refusal?: string | null; tool_calls?: WireToolCall[] } }[];
+  usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
+}
+
+const MAX_ATTEMPTS = 5;
+
+export function parseToolCall(call: WireToolCall): ToolCall {
+  try {
+    return { id: call.id, name: call.function.name, input: JSON.parse(call.function.arguments || '{}') };
+  } catch {
+    return { id: call.id, name: call.function.name, input: call.function.arguments, parseError: 'Tool arguments were not valid JSON' };
+  }
+}
+
+/** Any server that speaks the Chat Completions format: OpenAI, OpenRouter, Ollama, vLLM and others. */
+export class OpenAICompatibleConversation implements Conversation {
+  readonly #spec: ModelSpec;
+  readonly #messages: Record<string, unknown>[];
+  readonly #baseDelayMs: number;
+
+  constructor(spec: ModelSpec, system: string, prompt: string, baseDelayMs = 1000) {
+    if (!spec.baseUrl) throw new Error(`${spec.id}: baseUrl is required`);
+    this.#spec = spec;
+    this.#baseDelayMs = baseDelayMs;
+    this.#messages = [{ role: 'system', content: system }, { role: 'user', content: prompt }];
+  }
+
+  async next(results: ToolResult[] | null, signal: AbortSignal): Promise<ModelTurn> {
+    for (const r of results ?? []) this.#messages.push({ role: 'tool', tool_call_id: r.id, content: r.content });
+    const body = await this.#post({
+      ...this.#spec.extraBody,
+      model: this.#spec.model,
+      messages: this.#messages,
+      tools: TOOLS.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })),
+    }, signal);
+    const choice = body.choices?.[0];
+    if (!choice) throw new Error('Response had no choices');
+    this.#messages.push({ role: 'assistant', ...choice.message });
+    const calls = choice.message.tool_calls ?? [];
+    const cached = body.usage?.prompt_tokens_details?.cached_tokens ?? 0;
+    const refused = choice.finish_reason === 'content_filter' || Boolean(choice.message.refusal);
+    return {
+      text: choice.message.content ?? choice.message.refusal ?? '',
+      toolCalls: calls.map(parseToolCall),
+      stop: refused ? 'refusal' : choice.finish_reason === 'length' ? 'truncated' : calls.length ? 'tool' : 'end',
+      usage: { input: (body.usage?.prompt_tokens ?? 0) - cached, output: body.usage?.completion_tokens ?? 0, cacheRead: cached, cacheWrite: 0 },
+      servedModel: body.model ?? this.#spec.model,
+    };
+  }
+
+  async #post(body: unknown, signal: AbortSignal): Promise<WireResponse> {
+    const key = this.#spec.apiKeyEnv ? process.env[this.#spec.apiKeyEnv] : undefined;
+    for (let attempt = 1; ; attempt++) {
+      let failure: string;
+      let retryAfterMs = 0;
+      try {
+        const response = await fetch(`${this.#spec.baseUrl!.replace(/\/$/, '')}/chat/completions`, {
+          method: 'POST', signal, body: JSON.stringify(body),
+          headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
+        });
+        if (response.ok) return await response.json() as WireResponse;
+        failure = `HTTP ${response.status}: ${(await response.text()).slice(0, 400)}`;
+        if (response.status !== 429 && response.status !== 408 && response.status < 500) throw new FatalError(failure);
+        retryAfterMs = Number(response.headers.get('retry-after') ?? 0) * 1000 || 0;
+      } catch (error) {
+        if (error instanceof FatalError || signal.aborted) throw error;
+        failure = error instanceof Error ? error.message : String(error);
+      }
+      if (attempt === MAX_ATTEMPTS) throw new Error(`Gave up after ${attempt} attempts. ${failure!}`);
+      const backoff = this.#baseDelayMs * 2 ** (attempt - 1) * (0.5 + Math.random());
+      await sleep(Math.max(retryAfterMs, backoff), undefined, { signal });
+    }
+  }
+}
+
+class FatalError extends Error {}

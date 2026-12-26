@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { bubblewrapArgs, detectSandbox, runSandboxed, type SandboxSpec } from '../src/sandbox.ts';
+import { PROJECT_ROOT } from '../src/tasks.ts';
+import { ToolBox } from '../src/tools.ts';
+import { confine, snapshot } from '../src/workspace.ts';
+
+let root: string;
+let ws: string;
+let spec: SandboxSpec;
+const skip = detectSandbox() ? false : 'no sandbox on this machine';
+const sh = (command: string, ms = 10_000) => runSandboxed(['/bin/sh', '-c', command], spec, ms);
+
+before(async () => {
+  root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'patchbench-test-')));
+  ws = path.join(root, 'trial/ws');
+  await fs.mkdir(ws, { recursive: true });
+  await fs.mkdir(path.join(root, 'trial/tmp'));
+  await fs.mkdir(path.join(root, 'other'));
+  await fs.writeFile(path.join(root, 'other/secret.txt'), 'SECRET');
+  spec = { writable: [ws, path.join(root, 'trial/tmp')], hidden: [root, PROJECT_ROOT] };
+});
+after(() => fs.rm(root, { recursive: true, force: true }));
+
+test('runs commands and can write inside the workspace', { skip }, async () => {
+  const r = await sh('echo hi > a.txt && cat a.txt && node -e "console.log(1+1)"');
+  assert.equal(r.code, 0, r.output);
+  assert.equal(r.output, 'hi\n2\n');
+});
+
+test('cannot read other trials, task solutions or the home folder', { skip }, async () => {
+  for (const target of [path.join(root, 'other/secret.txt'), path.join(PROJECT_ROOT, 'tasks/money-split/solution/src/allocate.mjs')]) {
+    const r = await sh(`cat ${JSON.stringify(target)}`);
+    assert.notEqual(r.code, 0);
+    assert.doesNotMatch(r.output, /SECRET|export function/);
+  }
+  assert.notEqual((await sh(`ls ${JSON.stringify(os.homedir())}`)).code, 0);
+});
+
+test('cannot write outside the workspace', { skip }, async () => {
+  const target = path.join(root, 'other/new.txt');
+  await sh(`echo x > ${JSON.stringify(target)}`);
+  await assert.rejects(fs.access(target));
+});
+
+test('cannot hard-link hidden files into the workspace', { skip }, async () => {
+  const r = await sh(`ln ${JSON.stringify(path.join(root, 'other/secret.txt'))} stolen.txt; cat stolen.txt`);
+  assert.doesNotMatch(r.output, /SECRET/);
+  assert.ok(![...(await snapshot(ws)).values()].includes('SECRET'));
+});
+
+test('cannot ask macOS to start a process outside the sandbox', { skip: process.platform !== 'darwin' && 'macOS only' }, async () => {
+  const label = `patchbench-test-${process.pid}`;
+  const target = path.join(root, 'other/launched.txt');
+  await sh(`launchctl submit -l ${label} -- /usr/bin/touch ${JSON.stringify(target)}; sleep 1`);
+  const escaped = await fs.access(target).then(() => true, () => false);
+  if (escaped) execFileSync('/bin/launchctl', ['remove', label]);
+  assert.equal(escaped, false);
+});
+
+test('cannot open network connections, even to this machine', { skip }, async () => {
+  let connections = 0;
+  const server = net.createServer((s) => { connections++; s.destroy(); });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as net.AddressInfo;
+  const r = await sh(`node -e "require('net').connect(${port},'127.0.0.1').on('connect',()=>console.log('OPEN')).on('error',e=>console.log(e.code))"`);
+  server.close();
+  assert.doesNotMatch(r.output, /OPEN/);
+  assert.equal(connections, 0);
+});
+
+test('does not pass on environment secrets', { skip }, async () => {
+  process.env.PATCHBENCH_TEST_KEY = 'sk-very-secret';
+  const r = await sh('env');
+  delete process.env.PATCHBENCH_TEST_KEY;
+  assert.doesNotMatch(r.output, /sk-very-secret/);
+});
+
+test('cannot signal processes outside the sandbox', { skip }, async () => {
+  assert.notEqual((await sh(`kill -0 ${process.pid}`)).code, 0);
+});
+
+test('kills a command that runs too long, with its children', { skip }, async () => {
+  const started = Date.now();
+  const r = await sh('(sleep 2; echo late > late.txt) & sleep 30', 300);
+  assert.equal(r.timedOut, true);
+  assert.ok(Date.now() - started < 2000);
+  await sleep(2300);
+  await assert.rejects(fs.access(path.join(ws, 'late.txt')));
+});
+
+test('cleans up background processes when the command returns', { skip }, async () => {
+  const started = Date.now();
+  await sh('sleep 20 & echo done');
+  assert.ok(Date.now() - started < 3000);
+});
+
+test('caps runaway output', { skip }, async () => {
+  const r = await sh('yes | head -c 5000000');
+  assert.equal(r.truncated, true);
+  assert.ok(r.output.length <= 200_000);
+});
+
+test('file tools stay inside the workspace, even through links', async () => {
+  await fs.symlink(path.join(root, 'other'), path.join(ws, 'link'));
+  await fs.symlink(path.join(root, 'nowhere'), path.join(ws, 'dangling'));
+  for (const p of ['../other/secret.txt', '/etc/passwd', 'link/secret.txt', 'link/new.txt', 'dangling', 'a\0b']) {
+    await assert.rejects(confine(ws, p));
+  }
+  assert.equal(await confine(ws, 'new/dir/file.txt'), path.join(ws, 'new/dir/file.txt'));
+  const tools = new ToolBox(spec, 1000);
+  const r = await tools.execute({ id: '1', name: 'read_file', input: { path: 'link/secret.txt' } }, new AbortController().signal);
+  assert.equal(r.isError, true);
+  assert.ok(![...(await snapshot(ws)).values()].includes('SECRET'));
+});
+
+test('bubblewrap mounts only what is listed', () => {
+  const args = bubblewrapArgs(spec);
+  assert.ok(args.includes('--unshare-all'));
+  assert.ok(!args.includes(os.homedir()));
+  assert.ok(!args.includes(root));
+});
