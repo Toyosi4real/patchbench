@@ -101,7 +101,10 @@ export async function writeDashboard(journal: Journal, report: Report): Promise<
     if (trace) traces[r.key] = trace;
   }
   const template = await fs.readFile(path.join(PROJECT_ROOT, 'assets/dashboard.html'), 'utf8');
+  // The report is one file that works offline and can be sent to anyone, so its typefaces travel inside it.
+  const font = async (name: string): Promise<string> => `data:font/woff2;base64,${await fs.readFile(path.join(PROJECT_ROOT, `assets/fonts/red-hat-${name}-latin-wght-normal.woff2`), 'base64')}`;
+  const [display, text] = await Promise.all([font('display'), font('text')]);
   const file = path.join(journal.dir, 'report.html');
-  await fs.writeFile(file, template.replace('"__DATA__"', () => embedJson({ ...report, traces })));
+  await fs.writeFile(file, template.replace('__DISPLAY_FONT__', display).replace('__TEXT_FONT__', text).replace('"__DATA__"', () => embedJson({ ...report, traces })));
   return file;
 }

@@ -3,52 +3,69 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">
 <title>PatchBench results</title>
 <style>
-:root { color-scheme: light; --page:#f9f9f9; --surface:#fff; --ink:#191919; --ink2:#666; --grid:#e7e7e7; --axis:#c2c2c2; --series:#257de0; --band:#b6d5f8; --good:#006c10; --bad:#b52a2b;
-  --h0:#f1f1f1; --h1:#cce3fd; --h2:#84b9f3; --h3:#338ced; --h4:#1757ac; --on-dark:#fff; }
-@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030; --axis:#474747; --series:#338ced; --band:#0f4a96; --good:#53c556; --bad:#f08687;
-  --h0:#262626; --h1:#0e3d7e; --h2:#1757ac; --h3:#2370cd; --h4:#6aabf1; } }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-main { max-width: 1080px; margin: 0 auto; padding: 32px 16px 64px; }
-h1 { font-size: 26px; margin: 0; } h2 { font-size: 17px; margin: 0 0 4px; } h3 { font-size: 15px; margin: 20px 0 6px; }
-p { margin: 0 0 12px; } .muted { color: var(--ink2); } .small { font-size: 13px; }
-section { background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; padding: 20px; margin-top: 16px; }
-.filters { margin: 20px 0 0; } .scroll { overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-th { text-align: left; font-weight: 500; color: var(--ink2); font-size: 13px; }
-th, td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--grid); white-space: nowrap; }
-tr:last-child td { border-bottom: 0; } td.name { font-weight: 550; }
-.rates { display: grid; grid-template-columns: minmax(110px, max-content) 1fr 48px; gap: 0 14px; align-items: center; }
-.rates .name { font-weight: 550; overflow-wrap: anywhere; } .rates .value { font-variant-numeric: tabular-nums; text-align: right; }
-.track { position: relative; height: 36px; background: repeating-linear-gradient(90deg, var(--grid) 0 1px, transparent 1px 25%); border-right: 1px solid var(--grid); }
-.band { position: absolute; top: 14px; height: 8px; border-radius: 4px; background: var(--band); }
-.dot { position: absolute; top: 11px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--series); border: 2px solid var(--surface); }
-.ticks { position: relative; height: 20px; color: var(--ink2); font-size: 12px; } .ticks span { position: absolute; transform: translateX(-50%); }
-.heat { border-collapse: separate; border-spacing: 2px; } .heat th, .heat td { border: 0; padding: 0; } .heat thead th { padding: 0 6px 6px; text-align: center; white-space: normal; min-width: 84px; vertical-align: bottom; } .heat tbody th { padding-right: 14px; color: var(--ink); }
-.cell { width: 100%; height: 38px; border: 0; border-radius: 4px; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink); cursor: pointer; }
-.cell:hover, .cell[aria-pressed=true] { outline: 2px solid var(--ink); outline-offset: 1px; } button:focus-visible, summary:focus-visible, select:focus-visible { outline: 3px solid var(--series); outline-offset: 2px; }
-.l0 { background: var(--h0); } .l1 { background: var(--h1); } .l2 { background: var(--h2); } .l3 { background: var(--h3); } .l4 { background: var(--h4); }
-@media (prefers-color-scheme: light) { .l3, .l4 { color: var(--on-dark); } } @media (prefers-color-scheme: dark) { .l1, .l2, .l3 { color: var(--on-dark); } .l4 { color: #0b0b0b; } }
-#tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--surface); border-radius: 6px; padding: 6px 10px; font-size: 13px; max-width: 280px; white-space: pre-line; z-index: 5; } #tip[hidden] { display: none; }
-details { border-top: 1px solid var(--grid); padding: 10px 0; } summary { cursor: pointer; } details details { margin-left: 16px; }
-pre { background: var(--page); border: 1px solid var(--grid); border-radius: 6px; padding: 10px; margin: 8px 0; font: 12.5px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow: auto; }
-.pass { color: var(--good); } .fail { color: var(--bad); } ul { margin: 4px 0; padding-left: 20px; }
+@font-face { font-family: Red Hat Display; src: url("__DISPLAY_FONT__") format("woff2"); font-weight: 300 900; }
+@font-face { font-family: Red Hat Text; src: url("__TEXT_FONT__") format("woff2"); font-weight: 300 700; }
+/* Magenta marks a miss, everywhere on the page and nowhere else. */
+:root { color-scheme: light; --page:#fff; --sunken:#f3f4f7; --ink:#0c1530; --soft:#59617a; --line:#dfe2ea; --axis:#b7bdcc; --navy:#0b1f4b; --series:#1b4fd0; --band:#bccdf6; --miss:#d10e58; --good:#0a7048; --high:0 0 0 1px rgb(11 31 75 / .08), 0 40px 90px -20px rgb(4 12 34 / .55); }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page:#0a1022; --sunken:#121a31; --ink:#eef1f9; --soft:#9da7c2; --line:#232d49; --axis:#46527a; --navy:#0e2354; --series:#7ea2ff; --band:#28448f; --miss:#ff6a9f; --good:#5ed3a0; --high:0 0 0 1px #2c3860, 0 40px 90px -20px #000; } }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.55 Red Hat Text, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: clip; }
+h1, h2, h3, p, dl, dd, ul { margin: 0; padding: 0; } h1, h2, h3, .big { font-family: Red Hat Display, system-ui, sans-serif; font-weight: 700; letter-spacing: -.03em; text-wrap: balance; }
+.band { padding-inline: max(24px, calc((100vw - 1240px) / 2)); }
+.soft { color: var(--soft); } .scroll { overflow-x: auto; }
+button, summary { font: inherit; color: inherit; cursor: pointer; } :focus-visible { outline: 3px solid var(--series); outline-offset: 3px; border-radius: 6px; }
+
+.hero { color: #fff; background: radial-gradient(ellipse 70% 90% at 90% 0%, #24489c, transparent 70%), var(--navy); padding-block: 26px 64px; --miss: #ff5c96; } .hero :focus-visible { outline-color: #fff; }
+.bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 24px; align-items: center; color: #b9c6e8; font-size: 15px; } .bar b { font: 800 20px Red Hat Display, sans-serif; letter-spacing: -.03em; color: #fff; display: inline-flex; align-items: center; gap: 11px; } .bar svg { width: 26px; }
+.lead { display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1fr); gap: clamp(36px, 6vw, 88px); align-items: center; padding-top: 58px; }
+.hero h1 { font-size: clamp(36px, 4.7vw, 64px); font-weight: 800; line-height: 1; letter-spacing: -.045em; overflow-wrap: anywhere; } .hero h1 + p { margin: 22px 0 36px; font-size: 18px; color: #cbd6f3; max-width: 46ch; }
+.kpis { display: grid; gap: 20px; } .kpis div { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 0 20px; align-items: center; border-top: 1px solid rgb(255 255 255 / .18); padding-top: 18px; } .kpis dt { grid-column: 2; font-weight: 600; overflow-wrap: anywhere; } .kpis .big { grid-row: 1 / 3; font-size: 52px; font-weight: 800; line-height: 1; letter-spacing: -.05em; font-variant-numeric: tabular-nums; } .kpis dd:last-child { color: #b9c6e8; font-size: 15px; }
+
+.wall { width: 100%; border-collapse: separate; border-spacing: 0 3px; } .wall th { font-weight: 500; text-align: left; padding: 0 14px 0 0; } .wall thead th { font-size: 14px; color: #b9c6e8; padding-bottom: 8px; vertical-align: bottom; overflow-wrap: anywhere; } .wall tbody th { font-size: 15px; line-height: 1.25; } .wall tbody th small { display: block; font-weight: 400; font-size: 13px; color: #93a5d2; } .wall td { padding: 0; min-width: 88px; } @media (min-width: 901px) { .wall.few td { min-width: 136px; } }
+.trials { display: flex; gap: 5px; width: 100%; padding: 7px 8px; margin-left: -8px; background: none; border: 0; border-radius: 9px; transition: background .15s; } .trials:hover, .trials[aria-pressed=true] { background: rgb(255 255 255 / .14); }
+.trial { flex: 1; max-width: 62px; height: 25px; border-radius: 5px; background: linear-gradient(#a9c1ff, #7d9ff7); display: grid; place-content: center; } .trial.miss { background: transparent; box-shadow: inset 0 0 0 2px var(--miss); } .trial.none { background: transparent; box-shadow: inset 0 0 0 1.5px #6c80b3; } .trial svg { width: 11px; stroke: var(--miss); stroke-width: 2.6; stroke-linecap: round; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 22px; color: #b9c6e8; font-size: 14px; margin-top: 16px; } .legend span { display: inline-flex; align-items: center; gap: 9px; } .legend .trial { flex: none; width: 24px; height: 16px; } .legend .trial svg { width: 8px; }
+
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(36px, 6vw, 88px); padding-block: 72px; } section h2 { font-size: 30px; line-height: 1.1; } section h2 + p { color: var(--soft); margin: 10px 0 26px; max-width: 58ch; }
+.rows { display: grid; gap: 22px; } .rows .name { display: flex; justify-content: space-between; gap: 16px; font-weight: 600; } .rows .name span:first-child { overflow-wrap: anywhere; } .rows .name span:last-child { font-variant-numeric: tabular-nums; }
+.track { position: relative; height: 34px; background: linear-gradient(var(--axis), var(--axis)) 0 50% / 100% 1px no-repeat; } .track .range { position: absolute; top: 12px; height: 10px; border-radius: 5px; background: var(--band); } .track .dot { position: absolute; top: 8px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: var(--series); border: 3px solid var(--page); box-shadow: 0 0 0 1px var(--series); } .track .zero { position: absolute; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; background: var(--ink); }
+.ticks { position: relative; height: 20px; margin-top: -12px; color: var(--soft); font-size: 13px; font-variant-numeric: tabular-nums; } .ticks span { position: absolute; transform: translateX(-50%); } .ticks span:first-child { transform: none; } .ticks span:last-child { transform: translateX(-100%); }
+.cost { height: 26px; margin-top: 6px; border-radius: 0 5px 5px 0; background: var(--series); min-width: 3px; }
+.tint { background: var(--sunken); padding-block: 68px; } .tint .split { padding: 0; align-items: start; }
+.verdict { font-size: clamp(24px, 2.6vw, 34px); line-height: 1.15; margin-bottom: 14px; } .pair + .pair { margin-top: 40px; }
+.numbers { padding-block: 72px 80px; } table.plain { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; } .plain th { text-align: left; font-weight: 500; color: var(--soft); font-size: 14px; } .plain th, .plain td { padding: 13px 20px 13px 0; border-bottom: 1px solid var(--line); white-space: nowrap; } .plain td:first-child { font-weight: 600; } .plain tr:last-child td { border: 0; }
+label { display: inline-flex; gap: 9px; align-items: center; margin-top: 18px; cursor: pointer; } input { accent-color: var(--series); width: 17px; height: 17px; }
+#tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--page); border-radius: 9px; padding: 9px 13px; font-size: 14px; max-width: 290px; white-space: pre-line; z-index: 5; } #tip[hidden] { display: none; }
+
+dialog { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(780px, 100vw); height: 100dvh; max-width: none; max-height: none; border: 0; padding: 0; background: var(--page); color: var(--ink); box-shadow: var(--high); } dialog::backdrop { background: rgb(4 10 28 / .55); backdrop-filter: blur(3px); } dialog[open] { animation: slide .28s cubic-bezier(.2, .9, .3, 1); } @keyframes slide { from { transform: translateX(60px); opacity: 0; } }
+dialog > header { position: sticky; top: 0; z-index: 2; background: var(--page); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 20px; padding: 28px 34px 20px; border-bottom: 1px solid var(--line); } dialog h2 { font-size: 28px; line-height: 1.12; } dialog > header p { grid-column: 1; color: var(--soft); } .close { grid-row: 1 / 3; grid-column: 2; align-self: start; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--sunken); font-size: 22px; line-height: 1; }
+#trials { padding: 20px 34px 60px; } #trials > details { border: 1px solid var(--line); border-radius: 14px; margin-bottom: 14px; } #trials > details > summary { padding: 16px 20px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 16px; list-style: none; } summary::-webkit-details-marker { display: none; } #trials > details > summary strong { font: 700 18px Red Hat Display, sans-serif; letter-spacing: -.02em; } #trials > details > summary span { color: var(--soft); font-size: 15px; grid-column: 1 / -1; } #trials > details[open] > summary { border-bottom: 1px solid var(--line); }
+.inner { padding: 4px 20px 20px; } .inner h3 { font-size: 18px; margin: 24px 0 8px; } .inner ul { list-style: none; display: grid; gap: 7px; } .inner details { border-top: 1px solid var(--line); padding: 9px 0; } .inner summary::before { content: '+'; display: inline-block; width: 20px; color: var(--soft); } .inner details[open] > summary::before { content: '−'; }
+pre { background: var(--sunken); border-radius: 10px; padding: 14px 16px; margin: 9px 0; font: 13px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 440px; overflow: auto; } .pass { color: var(--good); font-weight: 600; } .fail { color: var(--miss); font-weight: 600; }
+@media (max-width: 900px) { .lead, .split { grid-template-columns: minmax(0, 1fr); } .lead { padding-top: 40px; } .split { padding-block: 52px; } #trials, dialog > header { padding-inline: 18px; } .kpis div { grid-template-columns: 96px minmax(0, 1fr); } .kpis .big { font-size: 42px; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
+<header class="hero band">
+  <div class="bar"><b><svg viewBox="0 0 26 26" aria-hidden="true"><g fill="#a9c1ff"><rect width="11" height="11" rx="3"/><rect x="15" width="11" height="11" rx="3"/><rect y="15" width="11" height="11" rx="3"/></g><rect x="16.200" y="16.200" width="8.600" height="8.600" rx="2" fill="none" stroke="#ff5c96" stroke-width="2.400"/></svg>PatchBench</b><span id="subtitle"></span></div>
+  <div class="lead">
+    <div><h1 id="finding"></h1><p id="explain"></p><dl class="kpis" id="kpis"></dl></div>
+    <div><div class="scroll"><table class="wall" id="wall"></table></div><p class="legend" id="legend"></p></div>
+  </div>
+</header>
 <main>
-  <h1>PatchBench results</h1>
-  <p class="muted" id="subtitle"></p>
-  <p class="filters"><label><input type="checkbox" id="controls"> Show control subjects</label></p>
-  <section><h2>Solve rate</h2><p class="muted small">The dot is the average share of trials solved per task. The band is a 95% interval that counts tasks, not trials, so overlapping bands mean the order is uncertain.</p><div class="rates" id="rates"></div></section>
-  <section><h2>Cost and reliability</h2><div class="scroll"><table id="summary"></table></div></section>
-  <section><h2>Results by task</h2><p class="muted small">Trials solved out of trials scored. Darker means more solved in light mode, brighter in dark mode. Select a cell to see what the model did.</p><div class="scroll"><table class="heat" id="heat"></table></div></section>
-  <section id="detail" hidden tabindex="-1"></section>
-  <section><h2>Head to head</h2><p class="muted small">Differences on the tasks both models attempted, with an exact sign-flip test across tasks. With this few tasks, only large and consistent differences can be detected.</p><div class="scroll"><table id="pairs"></table></div></section>
+  <div class="split band">
+    <section><h2>How sure is the solve rate?</h2><p>The dot is the average share of trials solved per task. The band is a 95% interval that counts tasks, not trials, so overlapping bands mean the order is uncertain.</p><div class="rows" id="rates"></div></section>
+    <section><h2>What does one solve cost?</h2><p>Everything spent on a model, failed trials included, divided by the trials it solved.</p><div class="rows" id="costs"></div></section>
+  </div>
+  <div class="tint band"><section id="pairs"></section></div>
+  <section class="numbers band"><h2>All the numbers</h2><p>Trials that could not run, such as provider errors, are left out of the rates and counted in the last column.</p><div class="scroll"><table class="plain" id="summary"></table></div><label><input type="checkbox" id="controls"> Show control subjects</label></section>
 </main>
+<dialog id="detail" aria-labelledby="detail-title"><header><h2 id="detail-title"></h2><p id="detail-kind"></p><button class="close" id="close" aria-label="Close">×</button></header><div id="trials"></div></dialog>
 <div id="tip" role="status" hidden></div>
 <script type="application/json" id="data">"__DATA__"</script>
 <script>
@@ -61,11 +78,20 @@ const el = (tag, props = {}, ...children) => {
   node.append(...children.filter((c) => c !== null && c !== undefined).map((c) => (c instanceof Node ? c : String(c))));
   return node;
 };
+const at = (cls, left, width) => { const n = el('i', { class: cls }); n.style.left = `${left}%`; if (width !== undefined) n.style.width = `${width}%`; return n; };
 const pct = (x) => (x === null ? 'n/a' : `${Math.round(x * 100)}%`);
-const usd = (x) => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.01 ? `$${x.toFixed(4)}` : `$${x.toFixed(2)}`);
+const usd = (x) => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.1 ? `$${x.toFixed(3)}` : `$${x.toFixed(2)}`);
+const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const points = (x) => `${x > 0 ? '+' : ''}${Math.round(x * 100)} points`;
+// Models often share a prefix, such as the setup they ran in. It is dropped where space is short; the full names are in the last table.
+const ids = data.models.map((m) => m.id);
+const shared = ids.length < 2 ? 0 : ids[0].slice(0, [...ids[0]].findIndex((c, i) => ids.some((id) => id[i] !== c))).lastIndexOf('-') + 1;
+const short = (id) => id.slice(shared).replaceAll('-', '\u2011');
 const LABELS = { solved: 'Solved', partial: 'Partly working', regression: 'Broke working code', failed: 'No progress', no_change: 'Changed nothing', infra_error: 'Could not run' };
 const STOPS = { finished: 'finished by itself', step_limit: 'hit the step limit', timeout: 'ran out of time', budget: 'spending limit reached', truncated: 'reply was cut off', refusal: 'refused', infra_error: 'provider error' };
+const LEVELS = ['easy', 'medium', 'hard', 'expert'];
 const scored = (r) => r.outcome !== 'infra_error' && !(r.stop === 'budget' && r.outcome !== 'solved');
+const trialsOf = (m, task) => data.results.filter((r) => r.modelId === m.id && r.taskId === task.id).sort((a, b) => a.trial - b.trial);
 
 const tip = $('tip');
 const withTip = (node, text) => {
@@ -77,72 +103,113 @@ const withTip = (node, text) => {
   return node;
 };
 const table = (target, head, rows) => target.replaceChildren(el('thead', {}, el('tr', {}, ...head.map((h) => el('th', { scope: 'col' }, h)))), el('tbody', {}, ...rows));
+const box = (kind) => {
+  const node = el('i', { class: `trial ${kind}` });
+  if (kind !== 'miss') return node;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 12 12');
+  const cross = document.createElementNS('http://www.w3.org/2000/svg', 'path'); cross.setAttribute('d', 'M2 2l8 8M10 2l-8 8');
+  svg.append(cross); node.append(svg);
+  return node;
+};
 
-let selected = null;
+/** The finding in one sentence. It claims a lead only when the comparison supports one. */
+function finding(models) {
+  const [best, second] = models;
+  if (!best || best.rate === null) return 'No trial could be scored';
+  const perfect = models.filter((m) => m.tasksSeen > 0 && m.tasksAlways === m.tasksSeen);
+  if (perfect.length > 1) return `${perfect.length} models solved every task, every time`;
+  if (perfect.length === 1) return `${short(best.id)} solved every task, every time`;
+  const test = second && data.comparisons.find((c) => [c.a, c.b].includes(best.id) && [c.a, c.b].includes(second.id));
+  if (!second) return `${short(best.id)} solved ${pct(best.rate)} of its trials`;
+  return test && test.pValue < 0.05 ? `${short(best.id)} is ahead, solving ${pct(best.rate)}` : 'No clear winner yet';
+}
+
 function render() {
   const showControls = $('controls').checked;
   const models = data.models.filter((m) => showControls || m.harness !== 'control').sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1));
+  const missesOf = (task) => models.reduce((n, m) => n + trialsOf(m, task).filter((r) => scored(r) && r.outcome !== 'solved').length, 0);
+  const tasks = data.manifest.tasks.toSorted((a, b) => missesOf(b) - missesOf(a) || LEVELS.indexOf(b.difficulty) - LEVELS.indexOf(a.difficulty));
+  const missed = tasks.filter((t) => missesOf(t) > 0).length;
 
-  $('rates').replaceChildren(...models.flatMap((m) => {
+  $('finding').textContent = finding(models);
+  $('explain').textContent = missed === 0 ? `Nobody missed any of the ${many(tasks.length, 'task')}. Harder tasks are needed to tell these models apart.` : `${missed === tasks.length ? 'Every task was missed at least once.' : `Every miss came from ${missed} of ${many(tasks.length, 'task')}.`} Select a row to read what the model did.`;
+  $('kpis').replaceChildren(...models.map((m) => el('div', {}, el('dd', { class: 'big' }, pct(m.rate)), el('dt', {}, short(m.id)), el('dd', {}, `${m.solved} of ${many(m.scored, 'trial')} solved${m.costPerSolve === null ? '' : `, ${usd(m.costPerSolve)} per solve`}`))));
+
+  $('wall').className = models.length < 3 ? 'wall few' : 'wall';
+  table($('wall'), ['', ...models.map((m) => short(m.id))], tasks.map((task) => el('tr', {}, el('th', { scope: 'row' }, task.title, el('small', {}, task.difficulty)), ...models.map((m) => {
+    const all = trialsOf(m, task);
+    if (!all.length) return el('td', {}, 'not run');
+    const solved = all.filter((r) => r.outcome === 'solved').length;
+    const button = el('button', { class: 'trials', type: 'button', 'aria-label': `${m.id}, ${task.title}: ${solved} of ${all.filter(scored).length} solved` }, ...all.map((r) => box(r.outcome === 'solved' ? '' : scored(r) ? 'miss' : 'none')));
+    button.addEventListener('click', () => { tip.hidden = true; detail(m, task, all); });
+    return el('td', {}, withTip(button, `${m.id}\n${all.map((r) => `Trial ${r.trial}: ${LABELS[r.outcome].toLowerCase()}`).join('\n')}`));
+  }))));
+  const kinds = data.results.filter((r) => models.some((m) => m.id === r.modelId));
+  $('legend').replaceChildren(...[['', 'Solved', kinds.some((r) => r.outcome === 'solved')], ['miss', 'Not solved', kinds.some((r) => scored(r) && r.outcome !== 'solved')], ['none', 'Not scored', kinds.some((r) => !scored(r))]].filter(([, , used]) => used).map(([kind, name]) => el('span', {}, box(kind), name)));
+
+  $('rates').replaceChildren(...models.map((m) => {
     const track = el('div', { class: 'track', tabIndex: 0 });
     if (m.rate !== null) {
-      const band = el('div', { class: 'band' }); band.style.left = `${m.interval.low * 100}%`; band.style.width = `${(m.interval.high - m.interval.low) * 100}%`;
-      const dot = el('div', { class: 'dot' }); dot.style.left = `${m.rate * 100}%`;
-      track.append(band, dot);
-      withTip(track, `${pct(m.rate)} solved\n${pct(m.interval.low)} to ${pct(m.interval.high)} interval\n${m.solved} of ${m.scored} trials, ${m.tasksSeen} tasks`);
+      track.append(at('range', m.interval.low * 100, (m.interval.high - m.interval.low) * 100), at('dot', m.rate * 100));
+      withTip(track, `${pct(m.rate)} solved\n${pct(m.interval.low)} to ${pct(m.interval.high)} interval\n${m.solved} of ${m.scored} trials, ${many(m.tasksSeen, 'task')}`);
     }
-    return [el('div', { class: 'name' }, m.id), track, el('div', { class: 'value' }, pct(m.rate))];
-  }), el('div'), el('div', { class: 'ticks' }, ...[0, 25, 50, 75, 100].map((t) => { const s = el('span', {}, `${t}%`); s.style.left = `${t}%`; return s; })), el('div'));
+    return el('div', {}, el('div', { class: 'name' }, el('span', {}, short(m.id)), el('span', {}, m.rate === null ? 'n/a' : `${pct(m.interval.low)} to ${pct(m.interval.high)}`)), track);
+  }), el('div', { class: 'ticks' }, ...[0, 25, 50, 75, 100].map((t) => { const s = el('span', {}, `${t}%`); s.style.left = `${t}%`; return s; })));
 
-  table($('summary'), ['Model', 'Setup', 'Solved every time', 'Solved at least once', 'Total cost', 'Cost per solve', 'Median time', 'Trials not scored'], models.map((m) => el('tr', {},
-    el('td', { class: 'name' }, m.id), el('td', {}, m.harness), el('td', {}, `${m.tasksAlways} of ${m.tasksSeen}`), el('td', {}, `${m.tasksEver} of ${m.tasksSeen}`),
+  const top = Math.max(...models.map((m) => m.costPerSolve ?? 0));
+  $('costs').replaceChildren(...models.map((m) => {
+    const bar = el('div', { class: 'cost' });
+    bar.style.width = `${top ? ((m.costPerSolve ?? 0) / top) * 100 : 0}%`;
+    return el('div', {}, el('div', { class: 'name' }, el('span', {}, short(m.id)), el('span', {}, usd(m.costPerSolve))), withTip(bar, `${usd(m.costUsd)} in total\n${many(m.solved, 'solve')}`));
+  }));
+
+  $('pairs').replaceChildren(el('h2', {}, 'Is the difference real?'), el('p', {}, 'Each pair is compared on the tasks both attempted, with an exact sign-flip test. With this few tasks, only large and consistent differences can be detected.'), ...(data.comparisons.length ? data.comparisons.map((c) => {
+    const clear = c.pValue < 0.05;
+    const place = (v) => (v + 1) * 50;
+    const track = el('div', { class: 'track', tabIndex: 0 }, at('zero', 50), at('range', place(c.interval.low), place(c.interval.high) - place(c.interval.low)), at('dot', place(c.difference)));
+    withTip(track, `${points(c.difference)}\n${points(c.interval.low)} to ${points(c.interval.high)} interval`);
+    return el('div', { class: 'split pair' },
+      el('div', {}, el('h3', { class: 'verdict' }, clear ? `${short(c.difference > 0 ? c.a : c.b)} is ahead by ${Math.abs(Math.round(c.difference * 100))} points` : `Not proven: ${c.difference === 0 ? 'the two are level' : `a ${Math.abs(Math.round(c.difference * 100))} point gap could be chance`}`), el('p', { class: 'soft' }, `${short(c.a)} against ${short(c.b)}, over ${many(c.tasks, 'shared task')}, p = ${c.pValue.toFixed(3)}.`)),
+      el('div', { class: 'rows' }, el('div', {}, el('div', { class: 'name' }, el('span', {}, `${short(c.b)} better`), el('span', {}, `${short(c.a)} better`)), track), el('div', { class: 'ticks' }, ...[-100, -50, 0, 50, 100].map((t) => { const s = el('span', {}, t > 0 ? `+${t}` : t); s.style.left = `${(t + 100) / 2}%`; return s; }))));
+  }) : [el('p', { class: 'soft' }, 'Needs at least two models that are not control subjects.')]));
+
+  table($('summary'), ['Model', 'Setup', 'Solved every time', 'Solved at least once', 'Total cost', 'Cost per solve', 'Median time', 'Not scored'], models.map((m) => el('tr', {},
+    el('td', {}, m.id), el('td', {}, m.harness), el('td', {}, `${m.tasksAlways} of ${m.tasksSeen}`), el('td', {}, `${m.tasksEver} of ${m.tasksSeen}`),
     el('td', {}, usd(m.costUsd)), el('td', {}, usd(m.costPerSolve)), el('td', {}, m.medianSeconds === null ? 'n/a' : `${m.medianSeconds.toFixed(1)}s`), el('td', {}, m.excluded))));
-
-  table($('heat'), ['', ...models.map((m) => m.id)], data.manifest.tasks.map((task) => el('tr', {}, el('th', { scope: 'row' }, task.title), ...models.map((m) => {
-    const all = data.results.filter((r) => r.modelId === m.id && r.taskId === task.id);
-    const counted = all.filter(scored);
-    const solved = counted.filter((r) => r.outcome === 'solved').length;
-    if (!all.length) return el('td', { class: 'muted' }, 'not run');
-    const rate = counted.length ? solved / counted.length : 0;
-    const level = rate === 0 ? 0 : rate === 1 ? 4 : rate <= 1 / 3 ? 1 : rate <= 0.5 ? 2 : 3;
-    const id = `${m.id}|${task.id}`;
-    const button = el('button', { class: `cell l${level}`, type: 'button', 'aria-pressed': String(selected === id), 'aria-label': `${m.id}, ${task.title}: ${solved} of ${counted.length} solved` }, counted.length ? `${solved}/${counted.length}` : 'n/a');
-    button.addEventListener('click', () => { selected = id; tip.hidden = true; for (const b of document.querySelectorAll('.cell')) b.setAttribute('aria-pressed', String(b === button)); detail(m, task, all); });
-    const counts = Object.entries(Object.groupBy(all, (r) => LABELS[r.outcome])).map(([k, v]) => `${v.length} × ${k.toLowerCase()}`).join('\n');
-    return el('td', {}, withTip(button, `${m.id}\n${counts}`));
-  }))));
-
-  table($('pairs'), ['Models', 'Difference', '95% interval', 'Shared tasks', 'p', 'Reading'], data.comparisons.length ? data.comparisons.map((c) => el('tr', {},
-    el('td', { class: 'name' }, `${c.a} vs ${c.b}`), el('td', {}, points(c.difference)), el('td', {}, `${points(c.interval.low)} to ${points(c.interval.high)}`), el('td', {}, c.tasks), el('td', {}, c.pValue.toFixed(3)),
-    el('td', {}, c.pValue < 0.05 ? `${c.difference > 0 ? c.a : c.b} is ahead` : 'No clear difference'))) : [el('tr', {}, el('td', { class: 'muted', colspan: 6 }, 'Needs at least two models that are not control subjects.'))]);
 }
-const points = (x) => `${x > 0 ? '+' : ''}${Math.round(x * 100)} pts`;
 
 function detail(model, task, results) {
-  const box = $('detail');
-  box.hidden = false;
-  box.replaceChildren(el('h2', {}, `${model.id}: ${task.title}`), el('p', { class: 'muted small' }, `${task.category}, ${task.difficulty}`), ...results.toSorted((a, b) => a.trial - b.trial).map((r) => {
+  $('detail-title').textContent = task.title;
+  $('detail-kind').textContent = `${model.id}, ${task.category}, ${task.difficulty}`;
+  $('trials').replaceChildren(...results.map((r) => {
     const trace = data.traces[r.key];
     const passed = r.tests.filter((t) => t.passed).length;
-    const node = el('details', {}, el('summary', {}, `Trial ${r.trial}: ${LABELS[r.outcome]}, ${passed} of ${r.tests.length} tests, ${STOPS[r.stop]}, ${(r.durationMs / 1000).toFixed(1)}s, ${usd(r.costUsd)}`));
+    const node = el('details', {}, el('summary', {}, el('strong', {}, `Trial ${r.trial}`), el('strong', { class: r.outcome === 'solved' ? 'pass' : 'fail' }, LABELS[r.outcome]), el('span', {}, `${passed} of ${many(r.tests.length, 'test')} passed, ${STOPS[r.stop]}, ${(r.durationMs / 1000).toFixed(1)}s, ${usd(r.costUsd)}`)));
     node.addEventListener('toggle', () => {
       if (!node.open || node.dataset.ready) return;
       node.dataset.ready = '1';
-      if (r.error) node.append(el('p', { class: 'fail' }, r.error));
-      if (r.touchedTests) node.append(el('p', {}, 'The model changed the test files. Those changes were discarded before grading.'));
-      node.append(el('h3', {}, 'Tests'), el('ul', {}, ...r.tests.map((t) => el('li', {}, el('span', { class: t.passed ? 'pass' : 'fail' }, t.passed ? 'Passed: ' : 'Failed: '), `${t.name} (${t.suite})`, t.error ? el('pre', {}, t.error) : null))));
+      const inner = el('div', { class: 'inner' });
+      node.append(inner);
+      if (r.error) inner.append(el('p', { class: 'fail' }, r.error));
+      if (r.touchedTests) inner.append(el('p', {}, 'The model changed the test files. Those changes were discarded before grading.'));
+      inner.append(el('h3', {}, 'Tests'), el('ul', {}, ...r.tests.toSorted((a, b) => a.passed - b.passed).map((t) => el('li', {}, el('span', { class: t.passed ? 'pass' : 'fail' }, t.passed ? 'Passed ' : 'Failed '), `${t.name} (${t.suite})`, t.error ? el('pre', {}, t.error) : null))));
       if (!trace) return;
-      node.append(el('h3', {}, 'Files changed'), ...(trace.changes.length ? trace.changes.map((c) => el('details', {}, el('summary', {}, `${c.file} (${c.kind})`), el('p', { class: 'small muted' }, 'After'), el('pre', {}, c.after), el('p', { class: 'small muted' }, 'Before'), el('pre', {}, c.before))) : [el('p', { class: 'muted' }, 'None')]));
-      node.append(el('h3', {}, 'Steps'), ...trace.steps.map((s, i) => el('details', {}, el('summary', {}, `Step ${i + 1}: ${s.tools.map((t) => t.name).join(', ') || 'reply'}`), s.text ? el('pre', {}, s.text) : null, ...s.tools.flatMap((t) => [el('p', { class: 'small muted' }, `${t.name}, ${t.ms} ms${t.isError ? ', error' : ''}`), el('pre', {}, t.input), el('pre', {}, t.output)]))));
+      inner.append(el('h3', {}, 'Files changed'), ...(trace.changes.length ? trace.changes.map((c) => el('details', {}, el('summary', {}, `${c.file} (${c.kind})`), el('p', { class: 'soft' }, 'After'), el('pre', {}, c.after), el('p', { class: 'soft' }, 'Before'), el('pre', {}, c.before))) : [el('p', { class: 'soft' }, 'None')]));
+      inner.append(el('h3', {}, 'Steps'), ...trace.steps.map((s, i) => el('details', {}, el('summary', {}, `Step ${i + 1}: ${s.tools.map((t) => t.name).join(', ') || 'reply'}`), s.text ? el('pre', {}, s.text) : null, ...s.tools.flatMap((t) => [el('p', { class: 'soft' }, `${t.name}, ${t.ms} ms${t.isError ? ', error' : ''}`), el('pre', {}, t.input), el('pre', {}, t.output)]))));
     });
     return node;
   }));
-  box.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
-  box.focus({ preventScroll: true });
+  $('detail').showModal();
+  // Open the first trial worth reading: a miss if there is one.
+  const first = Math.max(0, results.findIndex((r) => r.outcome !== 'solved'));
+  $('trials').children[first].open = true;
+  $('detail').scrollTop = 0;
 }
 
 const m = data.manifest;
-$('subtitle').textContent = `Run ${m.runId}, ${new Date(m.createdAt).toLocaleString()}. ${m.tasks.length} tasks, ${data.results.length} trials.`;
+$('subtitle').textContent = `${m.runId}, ${new Date(m.createdAt).toLocaleDateString(undefined, { dateStyle: 'long' })}`;
+$('close').addEventListener('click', () => $('detail').close());
+$('detail').addEventListener('click', (e) => { if (e.target === $('detail')) $('detail').close(); });
 $('controls').checked = data.models.every((x) => x.harness === 'control');
 $('controls').addEventListener('change', render);
 render();

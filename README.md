@@ -2,6 +2,8 @@
 
 Which AI coding model should you trust with which job? PatchBench gives several models the same broken code, lets them work in a sandbox, and grades the result with tests they never see.
 
+![A PatchBench report: Sonnet 5.6 solved all 8 tasks in every trial, Haiku 5.5 missed 3 of 24 trials, with a mark for each trial](docs/report.jpg)
+
 ## Results
 
 26 December 2026, through Claude Code without a shell, so neither model could run its code. Twelve tasks, three tries each.
