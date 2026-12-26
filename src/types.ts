@@ -42,7 +42,7 @@ export interface Task {
   id: string;
   title: string;
   category: string;
-  difficulty: 'medium' | 'hard';
+  difficulty: 'medium' | 'hard' | 'expert';
   prompt: string;
   dir: string;
   visibleTests: string[];

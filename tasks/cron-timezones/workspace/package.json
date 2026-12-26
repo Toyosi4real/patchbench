@@ -1,0 +1,8 @@
+{
+  "name": "cron-timezones",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}
