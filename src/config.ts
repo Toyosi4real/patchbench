@@ -1,11 +1,14 @@
 import fs from 'node:fs/promises';
-import type { BenchConfig, ModelSpec } from './types.ts';
+import type { BenchConfig } from './types.ts';
 
 const PROVIDERS = ['anthropic', 'openai-compatible', 'claude-code', 'scripted'];
 const SCRIPTS = ['oracle', 'null', 'cheater', 'flaky'];
 const DEFAULTS = { trials: 3, concurrency: 2, maxSteps: 40, trialTimeoutSec: 900, commandTimeoutSec: 60 };
 
+const isRecord = (value: unknown): boolean => typeof value === 'object' && value !== null && !Array.isArray(value);
+
 export function parseConfig(raw: unknown): BenchConfig {
+  if (!isRecord(raw)) throw new Error('Invalid config: it must be a JSON object, such as { "maxCostUsd": 1, "models": [...] }');
   const config = { ...DEFAULTS, ...(raw as Partial<BenchConfig>) } as BenchConfig;
   const problems: string[] = [];
   for (const key of ['trials', 'concurrency', 'maxSteps'] as const) {
@@ -16,7 +19,8 @@ export function parseConfig(raw: unknown): BenchConfig {
   }
   if (!Array.isArray(config.models) || config.models.length === 0) problems.push('models must be a non-empty list');
   const ids = new Set<string>();
-  for (const m of (config.models ?? []) as ModelSpec[]) {
+  for (const [index, m] of (Array.isArray(config.models) ? config.models : []).entries()) {
+    if (!isRecord(m)) { problems.push(`models[${index}] must be an object with id, provider and model`); continue; }
     if (!/^[\w.-]+$/.test(m.id ?? '')) problems.push(`model id "${m.id}" may only use letters, digits, dot, dash and underscore`);
     if (ids.has(m.id)) problems.push(`duplicate model id "${m.id}"`);
     ids.add(m.id);

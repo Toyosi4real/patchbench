@@ -256,6 +256,9 @@ test('config rejects unsafe or ambiguous settings', () => {
   assert.throws(parse({ models: [{ ...spec, pricing: { input: '1', output: 10 } }] }), /pricing input/);
   assert.throws(parse({ models: [{ ...spec, pricing: { ...pricing, long: { above: 100, input: 5, output: 50, cacheRead: -1 } } }] }), /pricing cacheRead/);
   assert.doesNotThrow(parse({ models: [{ ...spec, pricing: { input: 0, output: 0 } }] }));
+  assert.throws(parse({ models: [null] }), /models\[0\] must be an object/);
+  assert.throws(parse({ models: 'm' }), /models must be a non-empty list/);
+  for (const raw of [null, [], 'text']) assert.throws(() => parseConfig(raw), /must be a JSON object/);
 });
 
 test('jobs are complete, repeatable and skip finished work', async () => {
