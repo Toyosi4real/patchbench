@@ -42,10 +42,12 @@ export class Journal {
     await fs.mkdir(path.join(this.dir, 'traces'), { recursive: true });
     const file = path.join(this.dir, 'manifest.json');
     const existing = await fs.readFile(file, 'utf8').catch(() => null);
-    if (existing !== null && fingerprint(parseManifest(file, existing)) !== fingerprint(manifest)) {
+    const earlier = existing === null ? null : parseManifest(file, existing);
+    if (earlier && fingerprint(earlier) !== fingerprint(manifest)) {
       throw new Error('Models, tasks or limits changed since this run started. Use a new --run name so results stay comparable.');
     }
-    await writeWhole(file, JSON.stringify(manifest, null, 2));
+    // Continuing a run keeps the date it started, which is the date its report shows.
+    await writeWhole(file, JSON.stringify({ ...manifest, createdAt: earlier?.createdAt ?? manifest.createdAt }, null, 2));
   }
 
   async manifest(): Promise<Manifest> {

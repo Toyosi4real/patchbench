@@ -240,15 +240,18 @@ test('report weighs tasks equally and leaves out infrastructure failures', () =>
   assert.deepEqual([r.rate, r.scored, r.excluded, r.costPerSolve], [0.5, 4, 2, 2]);
 });
 
-test('journal survives a crash mid-write and refuses changed settings', async () => {
+test('journal survives a crash mid-write, keeps its start date and refuses changed settings', async () => {
   const journal = new Journal(path.join(dir, 'run'));
-  await journal.open(manifest());
+  await journal.open(manifest({ createdAt: 'first' }));
   await journal.record({ result: result('a', 't1', 1, 'infra_error'), steps: [], changes: [] });
   await fs.appendFile(path.join(journal.dir, 'results.jsonl'), '{"key":"half');
   await journal.record({ result: result('a', 't1', 1, 'solved'), steps: [], changes: [] });
   assert.equal((await journal.attempts()).length, 2);
   assert.deepEqual((await journal.results()).map((r) => r.outcome), ['solved']);
-  await journal.open(manifest({ createdAt: 'later' }));
+  const more = parseConfig({ maxCostUsd: 2, trials: 5, models: [{ ...spec, id: 'a' }] });
+  await journal.open(manifest({ createdAt: 'later', config: more }));
+  const kept = await journal.manifest();
+  assert.deepEqual([kept.createdAt, kept.config.trials, kept.config.maxCostUsd], ['first', 5, 2]);
   await assert.rejects(journal.open(manifest({ tasks: [{ id: 't1', title: 'T', category: '', difficulty: 'hard', hash: 'changed' }] })), /changed since/);
 });
 
