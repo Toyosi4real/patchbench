@@ -136,6 +136,20 @@ test('OpenAI-compatible client does not retry a rejected request', async () => {
   s.close();
 });
 
+test('OpenAI-compatible client sends the key it was told to use, and says when it is not set', async () => {
+  const seen: (string | undefined)[] = [];
+  const server = http.createServer((req, res) => { seen.push(req.headers.authorization); req.resume(); res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] })); });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const keyed = { ...spec, baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}`, apiKeyEnv: 'PATCHBENCH_TEST_KEY' };
+  delete process.env.PATCHBENCH_TEST_KEY;
+  assert.throws(() => new OpenAICompatibleConversation(keyed, 's', 'p'), /m: the environment variable PATCHBENCH_TEST_KEY \(apiKeyEnv\) is not set/);
+  process.env.PATCHBENCH_TEST_KEY = 'not-a-real-key';
+  try { await new OpenAICompatibleConversation(keyed, 's', 'p').next(null, new AbortController().signal); } finally { delete process.env.PATCHBENCH_TEST_KEY; }
+  await new OpenAICompatibleConversation({ ...keyed, apiKeyEnv: undefined }, 's', 'p').next(null, new AbortController().signal);
+  assert.deepEqual(seen, ['Bearer not-a-real-key', undefined]);
+  server.close();
+});
+
 test('Anthropic client streams, and sends thinking blocks back unchanged', async () => {
   const s = await serve((_b, _n, res) => {
     res.setHeader('content-type', 'text/event-stream');

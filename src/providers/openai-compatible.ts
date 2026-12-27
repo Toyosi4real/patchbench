@@ -24,9 +24,13 @@ export class OpenAICompatibleConversation implements Conversation {
   readonly #spec: ModelSpec;
   readonly #messages: Record<string, unknown>[];
   readonly #baseDelayMs: number;
+  readonly #key: string | undefined;
 
   constructor(spec: ModelSpec, system: string, prompt: string, baseDelayMs = 1000) {
     if (!spec.baseUrl) throw new Error(`${spec.id}: baseUrl is required`);
+    // Sending the request without the key would only come back as a 401 from every trial.
+    if (spec.apiKeyEnv && !process.env[spec.apiKeyEnv]) throw new Error(`${spec.id}: the environment variable ${spec.apiKeyEnv} (apiKeyEnv) is not set`);
+    this.#key = spec.apiKeyEnv ? process.env[spec.apiKeyEnv] : undefined;
     this.#spec = spec;
     this.#baseDelayMs = baseDelayMs;
     this.#messages = [{ role: 'system', content: system }, { role: 'user', content: prompt }];
@@ -56,7 +60,7 @@ export class OpenAICompatibleConversation implements Conversation {
   }
 
   async #post(body: unknown, signal: AbortSignal): Promise<WireResponse> {
-    const key = this.#spec.apiKeyEnv ? process.env[this.#spec.apiKeyEnv] : undefined;
+    const key = this.#key;
     for (let attempt = 1; ; attempt++) {
       let failure: string;
       let retryAfterMs = 0;
