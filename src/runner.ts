@@ -127,7 +127,9 @@ export async function runBench(
   let notStarted = 0;
   await withTempRoot(async (tmpRoot) => {
     const baselines = new Map<string, TestOutcome[]>();
-    await forEachLimit(tasks, config.concurrency, async (task) => {
+    // Only tasks with a trial left to run: grading broken starting code can take a minute.
+    const waiting = tasks.filter((task) => jobs.some((job) => job.task.id === task.id));
+    await forEachLimit(waiting, config.concurrency, async (task) => {
       baselines.set(task.id, await grade(task, await snapshot(path.join(task.dir, 'workspace')), tmpRoot, tmpRoot));
     });
     let finished = 0;
