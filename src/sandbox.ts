@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -67,6 +67,23 @@ export function bubblewrapArgs(spec: SandboxSpec): string[] {
   return [...args, '--chdir', real(spec.writable[0]!)];
 }
 
+/**
+ * Commands get their own process group, so the terminal's Ctrl-C never reaches them.
+ * The groups still running are kept here for the bench to stop when it is interrupted.
+ */
+const liveGroups = new Set<number>();
+export function trackGroup(child: ChildProcess): void {
+  const pid = child.pid;
+  if (pid === undefined) return;
+  liveGroups.add(pid);
+  child.once('exit', () => liveGroups.delete(pid));
+}
+export function killLiveGroups(): void {
+  for (const pid of liveGroups) {
+    try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
+  }
+}
+
 const MAX_OUTPUT = 200_000;
 
 export async function runSandboxed(
@@ -92,6 +109,7 @@ export async function runSandboxed(
         LANG: 'en_US.UTF-8', TZ: 'UTC', NO_COLOR: '1', CI: '1',
       },
     });
+    trackGroup(child);
     const chunks: Buffer[] = [];
     let size = 0;
     let truncated = false;

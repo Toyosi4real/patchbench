@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { loadConfig } from './config.ts';
 import { Journal } from './journal.ts';
 import { buildReport, dollars, textReport, writeDashboard } from './report.ts';
-import { forEachLimit, runBench, withTempRoot } from './runner.ts';
+import { abandon, forEachLimit, runBench, withTempRoot } from './runner.ts';
 import { detectSandbox } from './sandbox.ts';
 import { loadTasks, parseTaskFilter, PROJECT_ROOT } from './tasks.ts';
 import { validateTask } from './validate.ts';
@@ -38,6 +38,15 @@ async function main(): Promise<void> {
   const command = positionals[0];
   if (values.help || !command) return void console.log(HELP);
   const taskFilter = parseTaskFilter(values.tasks);
+
+  // Ctrl-C would otherwise leave commands and agents running, some of them spending money.
+  for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]] as const) {
+    process.once(signal, () => {
+      abandon();
+      console.error(command === 'run' ? '\nInterrupted. Finished trials are saved; run the same command again to continue.' : '\nInterrupted.');
+      process.exit(code);
+    });
+  }
 
   switch (command) {
     case 'list':

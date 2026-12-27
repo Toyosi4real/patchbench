@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { trackGroup } from '../sandbox.ts';
 import type { AgentRun, ModelSpec, Usage } from '../types.ts';
 import { zeroUsage } from '../types.ts';
 
@@ -28,6 +29,7 @@ export async function runClaudeCode(
 ): Promise<AgentRun> {
   const { stdout, stderr, code } = await new Promise<{ stdout: string; stderr: string; code: number | null }>((resolve) => {
     const child = spawn(spec.binary ?? 'claude', claudeCodeArgs(spec, maxCostUsd), { cwd, detached: true, stdio: 'pipe' });
+    trackGroup(child);
     let out = '';
     let err = '';
     const kill = (): void => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } };

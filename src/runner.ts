@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +11,7 @@ import { runClaudeCode } from './providers/claude-code.ts';
 import { OpenAICompatibleConversation } from './providers/openai-compatible.ts';
 import { ScriptedConversation } from './providers/scripted.ts';
 import { mulberry32, seedFrom } from './stats.ts';
+import { killLiveGroups } from './sandbox.ts';
 import { PROJECT_ROOT } from './tasks.ts';
 import { ToolBox } from './tools.ts';
 import type { AgentRun, BenchConfig, Conversation, ModelSpec, ScriptName, Task, TestOutcome, TrialResult } from './types.ts';
@@ -40,9 +42,20 @@ export async function forEachLimit<T>(items: T[], limit: number, fn: (item: T) =
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
+const tempRoots = new Set<string>();
+
 export async function withTempRoot<T>(fn: (root: string) => Promise<T>): Promise<T> {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'patchbench-')));
-  try { return await fn(root); } finally { await removeTree(root); }
+  tempRoots.add(root);
+  try { return await fn(root); } finally { await removeTree(root); tempRoots.delete(root); }
+}
+
+/** For an interrupted run, where nothing asynchronous can finish: stop what was started and remove its folders. */
+export function abandon(): void {
+  killLiveGroups();
+  for (const root of tempRoots) {
+    try { rmSync(root, { recursive: true, force: true }); } catch { /* left for the system to clear */ }
+  }
 }
 
 function converse(model: ModelSpec, task: Task, trial: number): Conversation {

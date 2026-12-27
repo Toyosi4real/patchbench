@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
@@ -7,7 +7,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { grade } from '../src/grader.ts';
-import { bubblewrapArgs, detectSandbox, runSandboxed, type SandboxSpec } from '../src/sandbox.ts';
+import { bubblewrapArgs, detectSandbox, killLiveGroups, runSandboxed, type SandboxSpec } from '../src/sandbox.ts';
 import { loadTasks, PROJECT_ROOT } from '../src/tasks.ts';
 import { ToolBox } from '../src/tools.ts';
 import { confine, removeTree, snapshot, unlock } from '../src/workspace.ts';
@@ -150,4 +150,26 @@ test('files a command locked with chmod can still be read back and deleted', { s
   await fs.chmod(path.join(locked, 'frozen'), 0o555);
   await removeTree(path.dirname(locked));
   await assert.rejects(fs.stat(path.dirname(locked)), /ENOENT/);
+});
+
+test('an interrupted bench stops its commands and removes its folders', { skip }, async () => {
+  const started = Date.now();
+  const running = sh('sleep 30');
+  await sleep(300);
+  killLiveGroups();
+  assert.equal((await running).code, null);
+  assert.ok(Date.now() - started < 5000);
+
+  const tmp = path.join(root, 'interrupt');
+  await fs.mkdir(tmp);
+  const cli = spawn(process.execPath, [path.join(PROJECT_ROOT, 'src/cli.ts'), 'validate'], { env: { ...process.env, TMPDIR: tmp }, stdio: ['ignore', 'ignore', 'pipe'] });
+  let stderr = '';
+  cli.stderr.on('data', (d: Buffer) => { stderr += d; });
+  for (let i = 0; i < 100 && (await fs.readdir(tmp)).length === 0; i++) await sleep(50);
+  await sleep(300);
+  cli.kill('SIGINT');
+  const code = await new Promise((resolve) => cli.on('close', resolve));
+  assert.equal(code, 130, stderr);
+  assert.match(stderr, /Interrupted/);
+  assert.deepEqual(await fs.readdir(tmp), []);
 });
