@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
 import { runAgent } from '../src/agent.ts';
-import { parseConfig } from '../src/config.ts';
+import { loadConfig, parseConfig } from '../src/config.ts';
 import { classify, matchOutcomes } from '../src/grader.ts';
 import { Journal, type Manifest } from '../src/journal.ts';
 import { Budget, requestCost } from '../src/pricing.ts';
@@ -278,4 +278,14 @@ test('--tasks ignores spaces and empty entries', () => {
 
 test('an unknown task name is reported with the names that exist', async () => {
   await assert.rejects(loadTasks(['money-split', 'nope']), /Unknown task: nope\. Available tasks: .*money-split/);
+});
+
+test('a missing or malformed config file is named in the error', async () => {
+  await assert.rejects(loadConfig(path.join(dir, 'absent.json')), /Config file not found: .*absent\.json/);
+  const broken = path.join(dir, 'broken.json');
+  await fs.writeFile(broken, '{ "trials": 3,');
+  await assert.rejects(loadConfig(broken), /broken\.json is not valid JSON/);
+  const good = path.join(dir, 'good.json');
+  await fs.writeFile(good, JSON.stringify({ maxCostUsd: 1, models: [spec] }));
+  assert.equal((await loadConfig(good)).trials, 3);
 });

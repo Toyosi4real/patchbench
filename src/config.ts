@@ -40,4 +40,13 @@ export function parseConfig(raw: unknown): BenchConfig {
   return config;
 }
 
-export const loadConfig = async (file: string): Promise<BenchConfig> => parseConfig(JSON.parse(await fs.readFile(file, 'utf8')));
+export async function loadConfig(file: string): Promise<BenchConfig> {
+  const text = await fs.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    throw new Error(error.code === 'ENOENT' ? `Config file not found: ${file}` : `Cannot read config file ${file}: ${error.message}`);
+  });
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch (error) {
+    throw new Error(`${file} is not valid JSON: ${error instanceof Error ? error.message : error}`);
+  }
+  return parseConfig(raw);
+}
