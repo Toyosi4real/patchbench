@@ -26,6 +26,14 @@ export async function loadTask(dir: string): Promise<Task> {
   return { ...meta, id: path.basename(dir), prompt, dir, visibleTests, hiddenTests, hash: hash.digest('hex').slice(0, 16) };
 }
 
+/** Reads a `--tasks a,b` value. Spaces and empty entries are ignored, so "a, b" and "a,b," both work. */
+export function parseTaskFilter(value: string | undefined): string[] | undefined {
+  if (value === undefined) return undefined;
+  const ids = value.split(',').map((id) => id.trim()).filter(Boolean);
+  if (!ids.length) throw new Error('--tasks needs at least one task name');
+  return ids;
+}
+
 export async function loadTasks(filter?: string[], root = TASKS_DIR): Promise<Task[]> {
   const entries = (await fs.readdir(root, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name).sort();
   for (const id of filter ?? []) if (!entries.includes(id)) throw new Error(`Unknown task: ${id}`);

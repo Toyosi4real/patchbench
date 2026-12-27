@@ -16,7 +16,7 @@ import { OpenAICompatibleConversation } from '../src/providers/openai-compatible
 import { buildReport, embedJson } from '../src/report.ts';
 import { forEachLimit, planJobs } from '../src/runner.ts';
 import { comparePaired, wilson } from '../src/stats.ts';
-import { loadTasks } from '../src/tasks.ts';
+import { loadTasks, parseTaskFilter } from '../src/tasks.ts';
 import { ToolBox, validateInput } from '../src/tools.ts';
 import { zeroUsage, type Conversation, type ModelSpec, type ModelTurn, type Outcome, type ToolResult, type TrialResult } from '../src/types.ts';
 
@@ -264,4 +264,10 @@ test('jobs are complete, repeatable and skip finished work', async () => {
   let active = 0, peak = 0;
   await forEachLimit([1, 2, 3, 4, 5], 2, async () => { peak = Math.max(peak, ++active); await new Promise((r) => setTimeout(r, 2)); active--; });
   assert.equal(peak, 2);
+});
+
+test('--tasks ignores spaces and empty entries', () => {
+  assert.equal(parseTaskFilter(undefined), undefined);
+  assert.deepEqual(parseTaskFilter('money-split, csv-stream,'), ['money-split', 'csv-stream']);
+  assert.throws(() => parseTaskFilter(' , '), /at least one/);
 });

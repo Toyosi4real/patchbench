@@ -6,7 +6,7 @@ import { Journal } from './journal.ts';
 import { buildReport, dollars, textReport, writeDashboard } from './report.ts';
 import { forEachLimit, runBench, withTempRoot } from './runner.ts';
 import { detectSandbox } from './sandbox.ts';
-import { loadTasks, PROJECT_ROOT } from './tasks.ts';
+import { loadTasks, parseTaskFilter, PROJECT_ROOT } from './tasks.ts';
 import { validateTask } from './validate.ts';
 
 const HELP = `patchbench: test AI coding models on real tasks with hidden tests
@@ -37,7 +37,7 @@ async function main(): Promise<void> {
   });
   const command = positionals[0];
   if (values.help || !command) return void console.log(HELP);
-  const taskFilter = values.tasks?.split(',');
+  const taskFilter = parseTaskFilter(values.tasks);
 
   switch (command) {
     case 'list':
