@@ -36,6 +36,6 @@ export function parseTaskFilter(value: string | undefined): string[] | undefined
 
 export async function loadTasks(filter?: string[], root = TASKS_DIR): Promise<Task[]> {
   const entries = (await fs.readdir(root, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name).sort();
-  for (const id of filter ?? []) if (!entries.includes(id)) throw new Error(`Unknown task: ${id}`);
+  for (const id of filter ?? []) if (!entries.includes(id)) throw new Error(`Unknown task: ${id}. Available tasks: ${entries.join(', ')}`);
   return await Promise.all(entries.filter((id) => !filter || filter.includes(id)).map((id) => loadTask(path.join(root, id))));
 }

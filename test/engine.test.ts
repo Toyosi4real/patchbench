@@ -271,3 +271,7 @@ test('--tasks ignores spaces and empty entries', () => {
   assert.deepEqual(parseTaskFilter('money-split, csv-stream,'), ['money-split', 'csv-stream']);
   assert.throws(() => parseTaskFilter(' , '), /at least one/);
 });
+
+test('an unknown task name is reported with the names that exist', async () => {
+  await assert.rejects(loadTasks(['money-split', 'nope']), /Unknown task: nope\. Available tasks: .*money-split/);
+});
