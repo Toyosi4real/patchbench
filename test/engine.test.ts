@@ -16,7 +16,7 @@ import { OpenAICompatibleConversation } from '../src/providers/openai-compatible
 import { buildReport, embedJson } from '../src/report.ts';
 import { forEachLimit, planJobs } from '../src/runner.ts';
 import { comparePaired, wilson } from '../src/stats.ts';
-import { loadTasks, parseTaskFilter, testNames } from '../src/tasks.ts';
+import { loadTasks, parseTaskFilter, PROJECT_ROOT, testNames } from '../src/tasks.ts';
 import { ToolBox, validateInput } from '../src/tools.ts';
 import { zeroUsage, type Conversation, type ModelSpec, type ModelTurn, type Outcome, type ToolResult, type TrialResult } from '../src/types.ts';
 
@@ -257,6 +257,9 @@ test('config rejects unsafe or ambiguous settings', () => {
   assert.throws(parse({ models: [{ ...spec, pricing: { ...pricing, long: { above: 100, input: 5, output: 50, cacheRead: -1 } } }] }), /pricing cacheRead/);
   assert.doesNotThrow(parse({ models: [{ ...spec, pricing: { input: 0, output: 0 } }] }));
   assert.throws(parse({ models: [null] }), /models\[0\] must be an object/);
+  assert.throws(parse({ trial: 5 }), /unknown setting "trial"/);
+  assert.throws(parse({ models: [{ ...spec, baseURL: 'http://localhost' }] }), /m: unknown setting "baseURL"/);
+  assert.throws(parse({ models: [{ ...spec, effort: 'extreme' }] }), /m: effort must be one of low, medium, high, xhigh, max/);
   assert.throws(parse({ models: 'm' }), /models must be a non-empty list/);
   for (const raw of [null, [], 'text']) assert.throws(() => parseConfig(raw), /must be a JSON object/);
 });
@@ -315,6 +318,8 @@ test('a missing or malformed config file is named in the error', async () => {
   const good = path.join(dir, 'good.json');
   await fs.writeFile(good, JSON.stringify({ maxCostUsd: 1, models: [spec] }));
   assert.equal((await loadConfig(good)).trials, 3);
+  const shipped = path.join(PROJECT_ROOT, 'configs');
+  for (const file of await fs.readdir(shipped)) await loadConfig(path.join(shipped, file));
 });
 
 test('reporting on a run that does not exist says so', async () => {

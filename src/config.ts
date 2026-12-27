@@ -5,6 +5,11 @@ const PROVIDERS = ['anthropic', 'openai-compatible', 'claude-code', 'scripted'];
 const SCRIPTS = ['oracle', 'null', 'cheater', 'flaky'];
 const DEFAULTS = { trials: 3, concurrency: 2, maxSteps: 40, trialTimeoutSec: 900, commandTimeoutSec: 60 };
 
+const MODEL_KEYS = ['id', 'provider', 'model', 'effort', 'pricing', 'baseUrl', 'apiKeyEnv', 'extraBody', 'binary'];
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+/** A misspelled setting would otherwise be ignored and its default used without a word. */
+const unknownKeys = (value: object, known: string[]): string[] => Object.keys(value).filter((key) => !known.includes(key));
+
 const isRecord = (value: unknown): boolean => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export function parseConfig(raw: unknown): BenchConfig {
@@ -17,6 +22,7 @@ export function parseConfig(raw: unknown): BenchConfig {
   for (const key of ['trialTimeoutSec', 'commandTimeoutSec', 'maxCostUsd'] as const) {
     if (typeof config[key] !== 'number' || !(config[key] > 0)) problems.push(`${key} must be a positive number`);
   }
+  for (const key of unknownKeys(raw as object, ['models', 'maxCostUsd', ...Object.keys(DEFAULTS)])) problems.push(`unknown setting "${key}"`);
   if (!Array.isArray(config.models) || config.models.length === 0) problems.push('models must be a non-empty list');
   const ids = new Set<string>();
   for (const [index, m] of (Array.isArray(config.models) ? config.models : []).entries()) {
@@ -24,6 +30,8 @@ export function parseConfig(raw: unknown): BenchConfig {
     if (!/^[\w.-]+$/.test(m.id ?? '')) problems.push(`model id "${m.id}" may only use letters, digits, dot, dash and underscore`);
     if (ids.has(m.id)) problems.push(`duplicate model id "${m.id}"`);
     ids.add(m.id);
+    for (const key of unknownKeys(m, MODEL_KEYS)) problems.push(`${m.id}: unknown setting "${key}"`);
+    if (m.effort !== undefined && !EFFORTS.includes(m.effort)) problems.push(`${m.id}: effort must be one of ${EFFORTS.join(', ')}`);
     if (!m.model) problems.push(`${m.id}: model is required`);
     if (!PROVIDERS.includes(m.provider)) problems.push(`${m.id}: unknown provider "${m.provider}"`);
     if (m.provider === 'scripted' && !SCRIPTS.includes(m.model)) problems.push(`${m.id}: unknown script "${m.model}"`);
