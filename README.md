@@ -54,6 +54,17 @@ npm run bench -- run --config configs/anthropic-api.json
 
 `configs/local-example.json` shows how to add any server that speaks the Chat Completions format. Running the same command again continues a run that stopped. Check the prices in a config before relying on its costs; the Claude ones were copied in December 2026.
 
+## Other commands
+
+```sh
+npm run bench -- list                                    # the tasks, with difficulty and category
+npm run bench -- run --config configs/controls.json --tasks money-split,csv-stream   # only some tasks
+npm run bench -- run --config configs/controls.json --run trial-a                    # name the run yourself
+npm run bench -- report --run controls                   # print saved results again and rebuild the dashboard
+```
+
+A run is saved in `runs/<name>/`, and the name defaults to the config file's name. `run` exits with code 2 when the spending limit stopped it before every trial had started.
+
 ## How a trial works
 
 1. The starting code is copied to a new temporary folder.
