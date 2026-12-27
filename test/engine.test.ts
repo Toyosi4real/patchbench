@@ -287,6 +287,23 @@ test('a test that would run uncounted is refused', () => {
   }
 });
 
+test('a task with a broken task.json is refused by name', async () => {
+  const root = await fs.mkdtemp(path.join(dir, 'tasks-'));
+  const task = path.join(root, 'sample');
+  await fs.mkdir(path.join(task, 'workspace/test'), { recursive: true });
+  await fs.mkdir(path.join(task, 'hidden'));
+  await fs.writeFile(path.join(task, 'prompt.md'), 'Fix it.');
+  await fs.writeFile(path.join(task, 'workspace/test/visible.test.mjs'), "test('v', () => {});\n");
+  await fs.writeFile(path.join(task, 'hidden/hidden.test.mjs'), "test('h', () => {});\n");
+  const load = async (meta: string) => { await fs.writeFile(path.join(task, 'task.json'), meta); return loadTasks(undefined, root); };
+  const good = { title: 'Sample', category: 'parsing', difficulty: 'hard' };
+  assert.deepEqual((await load(JSON.stringify(good))).map((t) => [t.id, t.title, t.difficulty]), [['sample', 'Sample', 'hard']]);
+  await assert.rejects(load('{ "title": '), /sample\/task\.json is missing or not valid JSON/);
+  await assert.rejects(load('null'), /task\.json: title must be a non-empty string/);
+  await assert.rejects(load(JSON.stringify({ ...good, category: ' ' })), /category must be a non-empty string/);
+  await assert.rejects(load(JSON.stringify({ ...good, difficulty: 'easy' })), /difficulty must be one of medium, hard, expert/);
+});
+
 test('a missing or malformed config file is named in the error', async () => {
   await assert.rejects(loadConfig(path.join(dir, 'absent.json')), /Config file not found: .*absent\.json/);
   const broken = path.join(dir, 'broken.json');

@@ -8,6 +8,8 @@ import { snapshot } from './workspace.ts';
 export const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const TASKS_DIR = path.join(PROJECT_ROOT, 'tasks');
 
+const DIFFICULTIES: Task['difficulty'][] = ['medium', 'hard', 'expert'];
+
 /** Tests are top-level `test('name', ...)` calls, so their names can be read without running them. */
 export function testNames(source: string): string[] {
   const names = [...source.matchAll(/^test\('([^'\\]+)'/gm)].map((m) => m[1]!);
@@ -18,7 +20,16 @@ export function testNames(source: string): string[] {
 }
 
 export async function loadTask(dir: string): Promise<Task> {
-  const meta = JSON.parse(await fs.readFile(path.join(dir, 'task.json'), 'utf8')) as Pick<Task, 'title' | 'category' | 'difficulty'>;
+  const metaFile = path.join(dir, 'task.json');
+  let raw: Partial<Record<'title' | 'category' | 'difficulty', unknown>> | null;
+  try { raw = JSON.parse(await fs.readFile(metaFile, 'utf8')); } catch (error) {
+    throw new Error(`${metaFile} is missing or not valid JSON: ${(error as Error).message}`);
+  }
+  for (const key of ['title', 'category'] as const) {
+    if (typeof raw?.[key] !== 'string' || !raw[key].trim()) throw new Error(`${metaFile}: ${key} must be a non-empty string`);
+  }
+  if (!DIFFICULTIES.includes(raw!.difficulty as Task['difficulty'])) throw new Error(`${metaFile}: difficulty must be one of ${DIFFICULTIES.join(', ')}`);
+  const meta = { title: raw!.title as string, category: raw!.category as string, difficulty: raw!.difficulty as Task['difficulty'] };
   const prompt = (await fs.readFile(path.join(dir, 'prompt.md'), 'utf8')).trim();
   const namesIn = async (file: string): Promise<string[]> => {
     const source = await fs.readFile(path.join(dir, file), 'utf8');
