@@ -55,6 +55,25 @@ export async function listFiles(root: string): Promise<string[]> {
   return out.sort();
 }
 
+/**
+ * Give the harness back access to a tree. Model-written code can chmod what it owns,
+ * and a file the harness cannot read or delete must not stop the whole run.
+ * Links are not followed, and a failure to change one entry is not an error.
+ */
+export async function unlock(target: string): Promise<void> {
+  const stat = await fs.lstat(target).catch(() => null);
+  if (!stat || !(stat.isDirectory() || stat.isFile())) return;
+  const needed = stat.isDirectory() ? 0o700 : 0o600;
+  if ((stat.mode & needed) !== needed) await fs.chmod(target, stat.mode | needed).catch(() => {});
+  if (!stat.isDirectory()) return;
+  for (const entry of await fs.readdir(target).catch(() => [])) await unlock(path.join(target, entry));
+}
+
+export async function removeTree(dir: string): Promise<void> {
+  await unlock(dir);
+  await fs.rm(dir, { recursive: true, force: true });
+}
+
 export type Snapshot = Map<string, string>;
 
 export async function snapshot(root: string): Promise<Snapshot> {

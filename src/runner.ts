@@ -13,7 +13,7 @@ import { mulberry32, seedFrom } from './stats.ts';
 import { PROJECT_ROOT } from './tasks.ts';
 import { ToolBox } from './tools.ts';
 import type { AgentRun, BenchConfig, Conversation, ModelSpec, ScriptName, Task, TestOutcome, TrialResult } from './types.ts';
-import { changes, materialize, snapshot } from './workspace.ts';
+import { changes, materialize, removeTree, snapshot, unlock } from './workspace.ts';
 
 export interface Job { key: string; model: ModelSpec; task: Task; trial: number }
 
@@ -42,7 +42,7 @@ export async function forEachLimit<T>(items: T[], limit: number, fn: (item: T) =
 
 export async function withTempRoot<T>(fn: (root: string) => Promise<T>): Promise<T> {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'patchbench-')));
-  try { return await fn(root); } finally { await fs.rm(root, { recursive: true, force: true }); }
+  try { return await fn(root); } finally { await removeTree(root); }
 }
 
 function converse(model: ModelSpec, task: Task, trial: number): Conversation {
@@ -80,11 +80,12 @@ export async function runTrial(job: Job, config: BenchConfig, budget: Budget, ba
   }
   const agentMs = Math.round(performance.now() - started);
 
+  await unlock(ws);
   const after = await snapshot(ws);
   const diff = changes(before, after);
   const sourceChanged = diff.some((c) => !isProtected(c.file));
   const tests = run.stop === 'infra_error' ? [] : sourceChanged ? await grade(job.task, after, trialRoot, tmpRoot) : baseline;
-  await fs.rm(trialRoot, { recursive: true, force: true });
+  await removeTree(trialRoot);
 
   const { steps, ...summary } = run;
   const result: TrialResult = {

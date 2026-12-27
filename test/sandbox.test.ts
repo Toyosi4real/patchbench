@@ -10,7 +10,7 @@ import { grade } from '../src/grader.ts';
 import { bubblewrapArgs, detectSandbox, runSandboxed, type SandboxSpec } from '../src/sandbox.ts';
 import { loadTasks, PROJECT_ROOT } from '../src/tasks.ts';
 import { ToolBox } from '../src/tools.ts';
-import { confine, snapshot } from '../src/workspace.ts';
+import { confine, removeTree, snapshot, unlock } from '../src/workspace.ts';
 
 let root: string;
 let ws: string;
@@ -136,4 +136,18 @@ test('grading survives a model that puts a file or folder where the tests belong
     const outcomes = await grade(task!, new Map([...source, [blocker, 'x']]), root, root);
     assert.deepEqual(outcomes, await grade(task!, start, root, root), blocker);
   }
+});
+
+test('files a command locked with chmod can still be read back and deleted', { skip }, async () => {
+  const locked = path.join(root, 'locked/ws');
+  await fs.mkdir(locked, { recursive: true });
+  const r = await runSandboxed(['/bin/sh', '-c', 'mkdir shut frozen && echo in > shut/f && echo in > frozen/f && echo x > secret && chmod 000 shut secret && chmod 555 frozen'], { writable: [locked], hidden: [root] }, 10_000);
+  assert.equal(r.code, 0, r.output);
+  await assert.rejects(snapshot(locked), /EACCES/);
+  await unlock(locked);
+  assert.deepEqual([...(await snapshot(locked)).keys()], ['frozen/f', 'secret', 'shut/f']);
+  await fs.chmod(path.join(locked, 'shut'), 0o000);
+  await fs.chmod(path.join(locked, 'frozen'), 0o555);
+  await removeTree(path.dirname(locked));
+  await assert.rejects(fs.stat(path.dirname(locked)), /ENOENT/);
 });
