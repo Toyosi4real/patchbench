@@ -65,6 +65,22 @@ npm run bench -- report --run controls                   # print saved results a
 
 A run is saved in `runs/<name>/`, and the name defaults to the config file's name. `run` exits with code 2 when the spending limit stopped it before every trial had started.
 
+## Config settings
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `models` | required | the models to test, described below |
+| `maxCostUsd` | required | spending limit for the whole run, in US dollars |
+| `trials` | 3 | tries per model at each task |
+| `concurrency` | 2 | trials running at once |
+| `maxSteps` | 40 | replies a model may give in one trial |
+| `trialTimeoutSec` | 900 | time limit for one trial |
+| `commandTimeoutSec` | 60 | time limit for one command the model runs |
+
+Each model needs an `id` (your name for it, used in results), a `provider` (`anthropic`, `openai-compatible`, `claude-code` or `scripted`) and a `model` (the provider's name for it). `effort` is optional: `low`, `medium`, `high`, `xhigh` or `max`. The two API providers also need `pricing`, in US dollars per million tokens: `input` and `output`, optionally `cacheRead` and `cacheWrite`, and optionally a second card under `long` for prompts above `long.above` tokens. `openai-compatible` needs `baseUrl`, and `apiKeyEnv` names the environment variable that holds its key, and `extraBody` adds fields to every request. `claude-code` accepts `binary`, the path to the CLI.
+
+A misspelled setting is an error, not a silent default. A run can continue with different `trials`, `concurrency` or `maxCostUsd`; any other change needs a new `--run` name, so that one run never mixes results made under different rules.
+
 ## How a trial works
 
 1. The starting code is copied to a new temporary folder.
@@ -91,7 +107,11 @@ A run is saved in `runs/<name>/`, and the name defaults to the config file's nam
 
 ## Add a task
 
-Create `tasks/<name>/` with `task.json`, `prompt.md`, `workspace/`, `hidden/hidden.test.mjs` and `solution/`, then run `npm run validate`. It rejects a task whose solution fails, or whose starting code already passes. Tests must be top-level `test('name', ...)` calls.
+Create `tasks/<name>/` with `task.json`, `prompt.md`, `workspace/`, `hidden/hidden.test.mjs` and `solution/`, then run `npm run validate`. It rejects a task whose solution fails, or whose starting code already passes.
+
+- `task.json` holds a `title`, a `category` and a `difficulty` of `medium`, `hard` or `expert`.
+- `workspace/` is the starting code, with its visible tests in `test/visible.test.mjs`. `solution/` holds only the files that differ from it.
+- Tests must be top-level `test('name', ...)` calls with the name in single quotes, and every name must be unique within the task.
 
 ## Code map
 
