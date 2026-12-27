@@ -101,6 +101,8 @@ const withTip = (node, text) => {
   node.addEventListener('pointerleave', () => { tip.hidden = true; });
   node.addEventListener('focus', () => { const b = node.getBoundingClientRect(); show(b.left, b.bottom - 8); });
   node.addEventListener('blur', () => { tip.hidden = true; });
+  // A chart mark has no text of its own, so a screen reader is given the same words as the tip.
+  if (!node.hasAttribute('aria-label')) { node.setAttribute('role', 'img'); node.setAttribute('aria-label', text.replaceAll('\n', ', ')); }
   return node;
 };
 const table = (target, head, rows) => target.replaceChildren(el('thead', {}, el('tr', {}, ...head.map((h) => el('th', { scope: 'col' }, h)))), el('tbody', {}, ...rows));
