@@ -5,7 +5,11 @@ import { PROJECT_ROOT } from './tasks.ts';
 import type { AgentStop, Outcome, Task, TestOutcome } from './types.ts';
 import { materialize, snapshot, type Snapshot } from './workspace.ts';
 
-const PROTECTED = (file: string): boolean => file === 'package.json' || file.startsWith('test/') || file.startsWith('hidden/');
+/**
+ * Paths that always come from the task. Matched on the first segment, so a model cannot
+ * block them either: a file named `test`, or a folder named `package.json`, is dropped too.
+ */
+export const isProtected = (file: string): boolean => ['package.json', 'test', 'hidden'].includes(file.split('/')[0]!);
 
 /**
  * Grade in a clean directory the model never had access to. Only the model's
@@ -18,8 +22,8 @@ export async function grade(task: Task, produced: Snapshot, trialRoot: string, t
   const harness = path.join(base, 'harness');
   await Promise.all([ws, tmp, harness].map((dir) => fs.mkdir(dir)));
   const pristine = await snapshot(path.join(task.dir, 'workspace'));
-  await materialize(new Map([...produced].filter(([file]) => !PROTECTED(file))), ws);
-  await materialize(new Map([...pristine].filter(([file]) => PROTECTED(file))), ws);
+  await materialize(new Map([...produced].filter(([file]) => !isProtected(file))), ws);
+  await materialize(new Map([...pristine].filter(([file]) => isProtected(file))), ws);
   await fs.cp(path.join(task.dir, 'hidden'), path.join(ws, 'hidden'), { recursive: true });
   await fs.copyFile(path.join(PROJECT_ROOT, 'assets/reporter.mjs'), path.join(harness, 'reporter.mjs'));
 

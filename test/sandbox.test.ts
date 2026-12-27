@@ -6,8 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { grade } from '../src/grader.ts';
 import { bubblewrapArgs, detectSandbox, runSandboxed, type SandboxSpec } from '../src/sandbox.ts';
-import { PROJECT_ROOT } from '../src/tasks.ts';
+import { loadTasks, PROJECT_ROOT } from '../src/tasks.ts';
 import { ToolBox } from '../src/tools.ts';
 import { confine, snapshot } from '../src/workspace.ts';
 
@@ -125,4 +126,14 @@ test('bubblewrap mounts only what is listed', () => {
   assert.ok(args.includes('--unshare-all'));
   assert.ok(!args.includes(os.homedir()));
   assert.ok(!args.includes(root));
+});
+
+test('grading survives a model that puts a file or folder where the tests belong', { skip }, async () => {
+  const [task] = await loadTasks(['money-split']);
+  const start = await snapshot(path.join(task!.dir, 'workspace'));
+  const source = [...start].filter(([file]) => file.startsWith('src/'));
+  for (const blocker of ['test', 'hidden', 'package.json/index.mjs']) {
+    const outcomes = await grade(task!, new Map([...source, [blocker, 'x']]), root, root);
+    assert.deepEqual(outcomes, await grade(task!, start, root, root), blocker);
+  }
 });

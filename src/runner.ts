@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { runAgent, SYSTEM_PROMPT } from './agent.ts';
-import { classify, grade } from './grader.ts';
+import { classify, grade, isProtected } from './grader.ts';
 import { Journal, type Manifest, type Trace } from './journal.ts';
 import { Budget } from './pricing.ts';
 import { AnthropicConversation } from './providers/anthropic.ts';
@@ -82,7 +82,7 @@ export async function runTrial(job: Job, config: BenchConfig, budget: Budget, ba
 
   const after = await snapshot(ws);
   const diff = changes(before, after);
-  const sourceChanged = diff.some((c) => !c.file.startsWith('test/') && c.file !== 'package.json');
+  const sourceChanged = diff.some((c) => !isProtected(c.file));
   const tests = run.stop === 'infra_error' ? [] : sourceChanged ? await grade(job.task, after, trialRoot, tmpRoot) : baseline;
   await fs.rm(trialRoot, { recursive: true, force: true });
 
