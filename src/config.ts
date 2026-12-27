@@ -27,6 +27,14 @@ export function parseConfig(raw: unknown): BenchConfig {
     if ((m.provider === 'anthropic' || m.provider === 'openai-compatible') && !m.pricing) {
       problems.push(`${m.id}: pricing is required, or the spending limit cannot work (use zeros for a local model)`);
     }
+    for (const card of m.pricing ? [m.pricing, ...(m.pricing.long ? [m.pricing.long] : [])] : []) {
+      for (const key of ['input', 'output', 'cacheRead', 'cacheWrite'] as const) {
+        const price = card[key];
+        const optional = key === 'cacheRead' || key === 'cacheWrite';
+        if (price === undefined && optional) continue;
+        if (typeof price !== 'number' || !(price >= 0)) problems.push(`${m.id}: pricing ${key} must be a number, zero or more`);
+      }
+    }
   }
   if (problems.length) throw new Error(`Invalid config:\n  - ${problems.join('\n  - ')}`);
   return config;

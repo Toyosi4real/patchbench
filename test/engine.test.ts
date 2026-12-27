@@ -252,6 +252,10 @@ test('config rejects unsafe or ambiguous settings', () => {
   assert.throws(parse({ models: [{ ...spec, pricing: undefined }] }), /pricing/);
   assert.throws(parse({ models: [{ ...spec, id: '../x' }] }), /may only use/);
   assert.throws(parse({ trials: 0 }), /trials/);
+  assert.throws(parse({ models: [{ ...spec, pricing: { input: 1, output: -10 } }] }), /pricing output/);
+  assert.throws(parse({ models: [{ ...spec, pricing: { input: '1', output: 10 } }] }), /pricing input/);
+  assert.throws(parse({ models: [{ ...spec, pricing: { ...pricing, long: { above: 100, input: 5, output: 50, cacheRead: -1 } } }] }), /pricing cacheRead/);
+  assert.doesNotThrow(parse({ models: [{ ...spec, pricing: { input: 0, output: 0 } }] }));
 });
 
 test('jobs are complete, repeatable and skip finished work', async () => {
