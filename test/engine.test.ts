@@ -289,3 +289,7 @@ test('a missing or malformed config file is named in the error', async () => {
   await fs.writeFile(good, JSON.stringify({ maxCostUsd: 1, models: [spec] }));
   assert.equal((await loadConfig(good)).trials, 3);
 });
+
+test('reporting on a run that does not exist says so', async () => {
+  await assert.rejects(new Journal(path.join(dir, 'never-ran')).manifest(), /No run named "never-ran" was found/);
+});

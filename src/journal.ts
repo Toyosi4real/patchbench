@@ -37,7 +37,11 @@ export class Journal {
   }
 
   async manifest(): Promise<Manifest> {
-    return JSON.parse(await fs.readFile(path.join(this.dir, 'manifest.json'), 'utf8')) as Manifest;
+    const text = await fs.readFile(path.join(this.dir, 'manifest.json'), 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') throw new Error(`No run named "${path.basename(this.dir)}" was found. Start it with: run --config <file> --run ${path.basename(this.dir)}`);
+      throw error;
+    });
+    return JSON.parse(text) as Manifest;
   }
 
   /** Every attempt ever recorded, including retried infrastructure errors. Used for spend. */
