@@ -21,6 +21,18 @@ const fingerprint = (m: Manifest): string => {
   return JSON.stringify([m.version, settings, m.tasks.map((t) => [t.id, t.hash])]);
 };
 
+/** Written beside the file and moved into place, so an interruption never leaves half a file under the real name. */
+async function writeWhole(file: string, text: string): Promise<void> {
+  await fs.writeFile(`${file}.tmp`, text);
+  await fs.rename(`${file}.tmp`, file);
+}
+
+const parseManifest = (file: string, text: string): Manifest => {
+  try { return JSON.parse(text) as Manifest; } catch {
+    throw new Error(`${file} is damaged and cannot be read. Restore it, or use a new --run name.`);
+  }
+};
+
 /** Append-only results, so a crash loses at most the trial that was in progress. */
 export class Journal {
   readonly dir: string;
@@ -30,18 +42,19 @@ export class Journal {
     await fs.mkdir(path.join(this.dir, 'traces'), { recursive: true });
     const file = path.join(this.dir, 'manifest.json');
     const existing = await fs.readFile(file, 'utf8').catch(() => null);
-    if (existing && fingerprint(JSON.parse(existing) as Manifest) !== fingerprint(manifest)) {
+    if (existing !== null && fingerprint(parseManifest(file, existing)) !== fingerprint(manifest)) {
       throw new Error('Models, tasks or limits changed since this run started. Use a new --run name so results stay comparable.');
     }
-    await fs.writeFile(file, JSON.stringify(manifest, null, 2));
+    await writeWhole(file, JSON.stringify(manifest, null, 2));
   }
 
   async manifest(): Promise<Manifest> {
-    const text = await fs.readFile(path.join(this.dir, 'manifest.json'), 'utf8').catch((error: NodeJS.ErrnoException) => {
+    const file = path.join(this.dir, 'manifest.json');
+    const text = await fs.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') throw new Error(`No run named "${path.basename(this.dir)}" was found. Start it with: run --config <file> --run ${path.basename(this.dir)}`);
       throw error;
     });
-    return JSON.parse(text) as Manifest;
+    return parseManifest(file, text);
   }
 
   /** Every attempt ever recorded, including retried infrastructure errors. Used for spend. */
@@ -61,13 +74,14 @@ export class Journal {
   }
 
   async record(trace: Trace): Promise<void> {
-    await fs.writeFile(path.join(this.dir, 'traces', `${trace.result.key}.json`), JSON.stringify(trace));
+    await writeWhole(path.join(this.dir, 'traces', `${trace.result.key}.json`), JSON.stringify(trace));
     // The leading newline isolates this record from any half-written line before it.
     await fs.appendFile(path.join(this.dir, 'results.jsonl'), `\n${JSON.stringify(trace.result)}\n`);
   }
 
   async trace(key: string): Promise<Trace | null> {
     const text = await fs.readFile(path.join(this.dir, 'traces', `${key}.json`), 'utf8').catch(() => null);
-    return text ? JSON.parse(text) as Trace : null;
+    // A trace that cannot be read costs the report its detail for one trial, not the whole report.
+    try { return text ? JSON.parse(text) as Trace : null; } catch { return null; }
   }
 }

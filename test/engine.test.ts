@@ -252,6 +252,19 @@ test('journal survives a crash mid-write and refuses changed settings', async ()
   await assert.rejects(journal.open(manifest({ tasks: [{ id: 't1', title: 'T', category: '', difficulty: 'hard', hash: 'changed' }] })), /changed since/);
 });
 
+test('a manifest or trace cut short by an interruption is handled, and none is left half-written', async () => {
+  const journal = new Journal(path.join(dir, 'cut-short'));
+  await journal.open(manifest());
+  await journal.record({ result: result('a', 't1', 1, 'solved'), steps: [], changes: [] });
+  assert.deepEqual((await fs.readdir(journal.dir, { recursive: true })).sort(), ['manifest.json', 'results.jsonl', 'traces', 'traces/a__t1__1.json']);
+  assert.equal((await journal.trace('a__t1__1'))!.result.outcome, 'solved');
+  await fs.writeFile(path.join(journal.dir, 'traces/a__t1__1.json'), '{"result":{"key"');
+  assert.equal(await journal.trace('a__t1__1'), null);
+  await fs.writeFile(path.join(journal.dir, 'manifest.json'), '{ "version": 1,');
+  await assert.rejects(journal.manifest(), /manifest\.json is damaged/);
+  await assert.rejects(journal.open(manifest()), /manifest\.json is damaged .* new --run name/);
+});
+
 test('embedded results cannot break out of the page', () => {
   const text = embedJson({ x: '</script><script>alert(1)</script>' });
   assert.ok(!text.includes('<'));
