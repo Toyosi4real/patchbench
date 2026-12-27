@@ -10,14 +10,22 @@ export const TASKS_DIR = path.join(PROJECT_ROOT, 'tasks');
 
 /** Tests are top-level `test('name', ...)` calls, so their names can be read without running them. */
 export function testNames(source: string): string[] {
-  return [...source.matchAll(/^test\('([^'\\]+)'/gm)].map((m) => m[1]!);
+  const names = [...source.matchAll(/^test\('([^'\\]+)'/gm)].map((m) => m[1]!);
+  // A test written any other way would run but never be counted, so it is refused instead.
+  const unread = (source.match(/^[ \t]*(?:test|it)(?:\.\w+)?\(/gm)?.length ?? 0) - names.length;
+  if (unread > 0) throw new Error(`${unread} ${unread === 1 ? 'test' : 'tests'} cannot be read: write each as test('name', ...) at the start of a line, with the name in single quotes`);
+  return names;
 }
 
 export async function loadTask(dir: string): Promise<Task> {
   const meta = JSON.parse(await fs.readFile(path.join(dir, 'task.json'), 'utf8')) as Pick<Task, 'title' | 'category' | 'difficulty'>;
   const prompt = (await fs.readFile(path.join(dir, 'prompt.md'), 'utf8')).trim();
-  const visibleTests = testNames(await fs.readFile(path.join(dir, 'workspace/test/visible.test.mjs'), 'utf8'));
-  const hiddenTests = testNames(await fs.readFile(path.join(dir, 'hidden/hidden.test.mjs'), 'utf8'));
+  const namesIn = async (file: string): Promise<string[]> => {
+    const source = await fs.readFile(path.join(dir, file), 'utf8');
+    try { return testNames(source); } catch (error) { throw new Error(`${path.join(dir, file)}: ${(error as Error).message}`); }
+  };
+  const visibleTests = await namesIn('workspace/test/visible.test.mjs');
+  const hiddenTests = await namesIn('hidden/hidden.test.mjs');
   const names = [...visibleTests, ...hiddenTests];
   if (!visibleTests.length || !hiddenTests.length) throw new Error(`${dir}: needs visible and hidden tests`);
   if (new Set(names).size !== names.length) throw new Error(`${dir}: test names must be unique`);

@@ -16,7 +16,7 @@ import { OpenAICompatibleConversation } from '../src/providers/openai-compatible
 import { buildReport, embedJson } from '../src/report.ts';
 import { forEachLimit, planJobs } from '../src/runner.ts';
 import { comparePaired, wilson } from '../src/stats.ts';
-import { loadTasks, parseTaskFilter } from '../src/tasks.ts';
+import { loadTasks, parseTaskFilter, testNames } from '../src/tasks.ts';
 import { ToolBox, validateInput } from '../src/tools.ts';
 import { zeroUsage, type Conversation, type ModelSpec, type ModelTurn, type Outcome, type ToolResult, type TrialResult } from '../src/types.ts';
 
@@ -278,6 +278,13 @@ test('--tasks ignores spaces and empty entries', () => {
 
 test('an unknown task name is reported with the names that exist', async () => {
   await assert.rejects(loadTasks(['money-split', 'nope']), /Unknown task: nope\. Available tasks: .*money-split/);
+});
+
+test('a test that would run uncounted is refused', () => {
+  assert.deepEqual(testNames("import { test } from 'node:test';\ntest('a', () => {});\ntest('b c', async () => {\n  const test = 1;\n});\n"), ['a', 'b c']);
+  for (const hidden of ['test("double quotes", () => {});', "  test('indented', () => {});", "test.skip('skipped', () => {});", "test(`template`, () => {});", "it('alias', () => {});"]) {
+    assert.throws(() => testNames(`test('a', () => {});\n${hidden}\n`), /1 test cannot be read/, hidden);
+  }
 });
 
 test('a missing or malformed config file is named in the error', async () => {
