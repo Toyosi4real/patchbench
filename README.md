@@ -102,6 +102,8 @@ UNSURE  Not enough evidence: the 14 point drop could be chance
   results files with no manifest.
 ```
 
+![The comparison page for the same two models: gate undecided, a 14 point drop that could be chance, with each task's trials side by side](docs/compare.jpg)
+
 There are three possible answers, and the middle one is the common one with few trials:
 
 | Answer | Meaning | Exit code |
@@ -120,7 +122,7 @@ Exit code 2 means the runs could not be compared at all. The control subjects sh
 
 **What is compared.** Only tasks both runs attempted in the same version, checked by content hash. A task that was edited, added, removed or never scored on one side is left out and listed with the reason. Different step or time limits, a different setup, different trial counts and results files with no manifest are called out as cautions. Cost per solve and median time are shown as plain differences and not tested.
 
-Each side is a run name, a run folder or a results `.jsonl` file, and several can be joined with commas. Without `--baseline-model` and `--candidate-model`, models with the same name are paired. `--alpha` sets the p-value needed (default 0.05), `--max-drop` the drop that is tolerated (default 0 points) and `--clear-within` the allowance for an all-clear (default 10 points). `--markdown` writes a summary sized for a pull-request comment and `--json` the full report.
+Each side is a run name, a run folder or a results `.jsonl` file, and several can be joined with commas. Without `--baseline-model` and `--candidate-model`, models with the same name are paired. `--alpha` sets the p-value needed (default 0.05), `--max-drop` the drop that is tolerated (default 0 points) and `--clear-within` the allowance for an all-clear (default 10 points). `--markdown` writes a summary sized for a pull-request comment, `--json` the full report, and `--html` chooses where the comparison page goes (default `runs/comparisons/`).
 
 ## Config settings
 
@@ -180,7 +182,7 @@ Create `tasks/<name>/` with `task.json`, `prompt.md`, `workspace/`, `hidden/hidd
 | `src/grader.ts` | runs hidden tests and classifies the outcome |
 | `src/providers/` | one adapter per kind of model |
 | `src/stats.ts` | intervals, paired comparison and the exact tests |
-| `src/compare.ts` | the regression gate |
+| `src/compare.ts`, `assets/compare.html` | the regression gate and its page |
 | `src/journal.ts` | crash-safe results and resuming |
 | `src/report.ts`, `assets/dashboard.html` | terminal summary and dashboard |
 

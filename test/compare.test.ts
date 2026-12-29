@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { promisify } from 'node:util';
-import { compareRuns, exitCode, loadSide, markdownCompare, pairModels, textCompare, type Side } from '../src/compare.ts';
+import { compareRuns, exitCode, loadSide, markdownCompare, pairModels, textCompare, writeCompareDashboard, type Side } from '../src/compare.ts';
 import { parseConfig } from '../src/config.ts';
 import type { Manifest } from '../src/journal.ts';
 import { fisherExact } from '../src/stats.ts';
@@ -157,7 +157,7 @@ test('the stored results give the published figures', async () => {
   assert.deepEqual(pair!.tasks.slice(0, 4).map((t) => [t.taskId, t.candidate.solved]).sort(), [['async-pool', 1], ['cron-timezones', 2], ['csv-stream', 2], ['upgradable-lock', 2]]);
 });
 
-test('the summaries say the verdict first', () => {
+test('the summaries say the verdict first and the dashboard is one safe file', async () => {
   const tasks = { ...each(4, [3, 3]), 'odd|name': [3, 3] as [number, number] };
   const base = run('before', tasks);
   base.sources[0]!.manifest!.tasks[0]!.title = '</script><script>alert(1)</script>';
@@ -170,6 +170,11 @@ test('the summaries say the verdict first', () => {
   const text = textCompare(report);
   assert.match(text, /UNSURE {2}Not enough evidence: the 100 point drop could be chance/);
   assert.match(text, /t1 +3\/3 +0\/3 +-100 +0\.050 +lower, not proven/);
+  const file = await writeCompareDashboard(report, path.join(dir, 'nested', 'compare.html'));
+  const html = await fs.readFile(file, 'utf8');
+  assert.ok(!html.includes('__DATA__') && !html.includes('__DISPLAY_FONT__') && !html.includes('__TEXT_FONT__'));
+  assert.ok(!html.includes('</script><script>alert(1)'));
+  assert.equal(html.match(/<\/script>/g)!.length, 2);
 });
 
 test('the compare command reads run folders and exits with the gate result', async () => {
@@ -183,7 +188,7 @@ test('the compare command reads run folders and exits with the gate result', asy
   const good = await save(run('good', each(6, [3, 3]))), bad = await save(run('bad', each(6, [0, 3])));
   const cli = async (...args: string[]): Promise<{ code: number; out: string }> => {
     try {
-      const { stdout, stderr } = await promisify(execFile)(process.execPath, [path.join(PROJECT_ROOT, 'src/cli.ts'), 'compare', ...args]);
+      const { stdout, stderr } = await promisify(execFile)(process.execPath, [path.join(PROJECT_ROOT, 'src/cli.ts'), 'compare', ...args, '--html', path.join(dir, 'cli.html')]);
       return { code: 0, out: stdout + stderr };
     } catch (error) {
       const failed = error as { code: number; stdout: string; stderr: string };

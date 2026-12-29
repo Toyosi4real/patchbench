@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Journal, latestAttempts, parseResults, type Manifest } from './journal.ts';
-import { isScored } from './report.ts';
+import { embedJson, isScored } from './report.ts';
 import { clopperPearson, fisherExact, holm, quantile, signFlipExact, type Interval } from './stats.ts';
 import { PROJECT_ROOT } from './tasks.ts';
 import type { TrialResult } from './types.ts';
@@ -438,4 +438,13 @@ export function markdownCompare(report: CompareReport): string {
   }
   out.push('', '<details><summary>How this is decided</summary>', '', ...report.method.map((m) => `- ${m}`), '', '</details>', '');
   return out.join('\n');
+}
+
+export async function writeCompareDashboard(report: CompareReport, file: string): Promise<string> {
+  const template = await fs.readFile(path.join(PROJECT_ROOT, 'assets/compare.html'), 'utf8');
+  const font = async (name: string): Promise<string> => `data:font/woff2;base64,${await fs.readFile(path.join(PROJECT_ROOT, `assets/fonts/red-hat-${name}-latin-wght-normal.woff2`), 'base64')}`;
+  const [display, text] = await Promise.all([font('display'), font('text')]);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, template.replace('__DISPLAY_FONT__', display).replace('__TEXT_FONT__', text).replace('"__DATA__"', () => embedJson(report)));
+  return file;
 }

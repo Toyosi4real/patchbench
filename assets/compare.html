@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">
+<title>PatchBench comparison</title>
+<style>
+@font-face { font-family: Red Hat Display; src: url("__DISPLAY_FONT__") format("woff2"); font-weight: 300 900; }
+@font-face { font-family: Red Hat Text; src: url("__TEXT_FONT__") format("woff2"); font-weight: 300 700; }
+/* Magenta marks a miss or a drop, and nothing else. */
+:root { color-scheme: light; --page:#fff; --sunken:#f3f4f7; --ink:#0c1530; --soft:#59617a; --line:#dfe2ea; --axis:#b7bdcc; --navy:#0b1f4b; --series:#1b4fd0; --band:#bccdf6; --miss:#d10e58; --good:#0a7048; --high:0 0 0 1px rgb(11 31 75 / .08), 0 40px 90px -20px rgb(4 12 34 / .55); }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page:#0a1022; --sunken:#121a31; --ink:#eef1f9; --soft:#9da7c2; --line:#232d49; --axis:#46527a; --navy:#0e2354; --series:#7ea2ff; --band:#28448f; --miss:#ff6a9f; --good:#5ed3a0; --high:0 0 0 1px #2c3860, 0 40px 90px -20px #000; } }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.55 Red Hat Text, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: clip; }
+h1, h2, h3, p, dl, dd, ul { margin: 0; padding: 0; } h1, h2, h3, .big { font-family: Red Hat Display, system-ui, sans-serif; font-weight: 700; letter-spacing: -.03em; text-wrap: balance; }
+.band { padding-inline: max(24px, calc((100vw - 1240px) / 2)); }
+.soft { color: var(--soft); } .scroll { overflow-x: auto; }
+button, summary { font: inherit; color: inherit; cursor: pointer; } :focus-visible { outline: 3px solid var(--series); outline-offset: 3px; border-radius: 6px; }
+
+.hero { color: #fff; background: radial-gradient(ellipse 70% 90% at 90% 0%, #24489c, transparent 70%), var(--navy); padding-block: 26px 64px; --miss: #ff5c96; } .hero :focus-visible { outline-color: #fff; }
+.bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 24px; align-items: center; color: #b9c6e8; font-size: 15px; } .bar b { font: 800 20px Red Hat Display, sans-serif; letter-spacing: -.03em; color: #fff; display: inline-flex; align-items: center; gap: 11px; } .bar svg { width: 26px; }
+.lead { display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1fr); gap: clamp(36px, 6vw, 88px); align-items: center; padding-top: 58px; }
+.hero h1 { font-size: clamp(36px, 4.7vw, 64px); font-weight: 800; line-height: 1; letter-spacing: -.045em; overflow-wrap: anywhere; } .hero h1 + p { margin: 22px 0 36px; font-size: 18px; color: #cbd6f3; max-width: 46ch; }
+.kpis { display: grid; gap: 20px; } .kpis div { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 0 20px; align-items: center; border-top: 1px solid rgb(255 255 255 / .18); padding-top: 18px; } .kpis dt { grid-column: 2; font-weight: 600; overflow-wrap: anywhere; } .kpis .big { grid-row: 1 / 3; font-size: 52px; font-weight: 800; line-height: 1; letter-spacing: -.05em; font-variant-numeric: tabular-nums; } .kpis dd:last-child { color: #b9c6e8; font-size: 15px; }
+
+.wall { width: 100%; border-collapse: separate; border-spacing: 0 3px; } .wall th { font-weight: 500; text-align: left; padding: 0 14px 0 0; } .wall thead th { font-size: 14px; color: #b9c6e8; padding-bottom: 8px; vertical-align: bottom; overflow-wrap: anywhere; } .wall tbody th { font-size: 15px; line-height: 1.25; } .wall tbody th small { display: block; font-weight: 400; font-size: 13px; color: #93a5d2; } .wall td { padding: 0; min-width: 88px; } @media (min-width: 901px) { .wall.few td { min-width: 136px; } }
+.trial { flex: 1; max-width: 62px; height: 25px; border-radius: 5px; background: linear-gradient(#a9c1ff, #7d9ff7); display: grid; place-content: center; } .trial.miss { background: transparent; box-shadow: inset 0 0 0 2px var(--miss); } .trial.none { background: transparent; box-shadow: inset 0 0 0 1.5px #6c80b3; } .trial svg { width: 11px; stroke: var(--miss); stroke-width: 2.6; stroke-linecap: round; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 22px; color: #b9c6e8; font-size: 14px; margin-top: 16px; } .legend span { display: inline-flex; align-items: center; gap: 9px; } .legend .trial { flex: none; width: 24px; height: 16px; } .legend .trial svg { width: 8px; }
+.tabs[hidden] { display: none; } .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 26px; } .tabs button { border: 1px solid rgb(255 255 255 / .28); background: none; color: #cbd6f3; border-radius: 999px; padding: 6px 15px; font-size: 15px; font-weight: 500; } .tabs button[aria-pressed=true] { background: #fff; color: var(--navy); border-color: #fff; font-weight: 600; }
+.stamp { display: inline-flex; align-items: center; gap: 9px; border: 1px solid rgb(255 255 255 / .32); border-radius: 999px; padding: 5px 15px 5px 12px; margin-bottom: 20px; font-size: 14px; font-weight: 600; letter-spacing: .01em; color: #e3eaff; } .stamp::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #a9c1ff; } .stamp.fail { border-color: var(--miss); color: #fff; } .stamp.fail::before { background: var(--miss); } .stamp.unsure::before { background: none; box-shadow: inset 0 0 0 2px #a9c1ff; }
+.hero h1 { font-size: clamp(32px, 3.9vw, 54px); line-height: 1.03; } .hero h1 + p { max-width: 54ch; margin-bottom: 32px; }
+.wall td { padding-right: 26px; vertical-align: middle; } .wall td:last-child { padding-right: 0; min-width: 84px; } .wall .group { display: flex; gap: 5px; padding: 7px 0; border-radius: 9px; } .gauge { flex: 1; display: block; min-width: 84px; height: 25px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px #6c80b3; overflow: hidden; } .gauge i { display: block; height: 100%; background: linear-gradient(#a9c1ff, #7d9ff7); } .group small { align-self: center; min-width: 42px; font-size: 13px; color: #b9c6e8; font-variant-numeric: tabular-nums; } .legend .gauge { flex: none; min-width: 0; width: 34px; height: 16px; } .legend .gauge i { width: 60%; }
+.wall td.out { color: #93a5d2; font-size: 14px; } .wall thead th small { display: block; font-size: 13px; color: #93a5d2; overflow-wrap: anywhere; }
+.move { display: inline-grid; justify-items: start; line-height: 1.15; font-variant-numeric: tabular-nums; } .move b { font: 700 19px Red Hat Display, sans-serif; letter-spacing: -.02em; } .move small { font-size: 12.5px; color: #93a5d2; white-space: nowrap; } .move.lower b, .move.regressed b { color: var(--miss); } .move.regressed small { color: #fff; background: var(--miss); border-radius: 4px; padding: 1px 6px; margin-top: 2px; color: #2a0414; font-weight: 600; } .move.improved small { background: #a9c1ff; border-radius: 4px; padding: 1px 6px; margin-top: 2px; color: var(--navy); font-weight: 600; } .move.unchanged b { color: #93a5d2; font-weight: 500; }
+
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(36px, 6vw, 88px); padding-block: 72px; } section h2 { font-size: 30px; line-height: 1.1; } section h2 + p { color: var(--soft); margin: 10px 0 26px; max-width: 58ch; }
+.rows { display: grid; gap: 22px; } .rows .name { display: flex; justify-content: space-between; gap: 16px; font-weight: 600; } .rows .name span:first-child { overflow-wrap: anywhere; } .rows .name span:last-child { font-variant-numeric: tabular-nums; }
+.track { position: relative; height: 34px; background: linear-gradient(var(--axis), var(--axis)) 0 50% / 100% 1px no-repeat; } .track .range { position: absolute; top: 12px; height: 10px; border-radius: 5px; background: var(--band); } .track .dot { position: absolute; top: 8px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: var(--series); border: 3px solid var(--page); box-shadow: 0 0 0 1px var(--series); } .track .zero { position: absolute; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; background: var(--ink); }
+.ticks { position: relative; height: 20px; margin-top: -12px; color: var(--soft); font-size: 13px; font-variant-numeric: tabular-nums; } .ticks span { position: absolute; transform: translateX(-50%); } .ticks span:first-child { transform: none; } .ticks span:last-child { transform: translateX(-100%); }
+.cost { height: 26px; margin-top: 6px; border-radius: 0 5px 5px 0; background: var(--series); min-width: 3px; }
+.tint { background: var(--sunken); padding-block: 68px; } .tint .split { padding: 0; align-items: start; }
+.verdict { font-size: clamp(24px, 2.6vw, 34px); line-height: 1.15; margin-bottom: 14px; } .pair + .pair { margin-top: 40px; }
+.numbers { padding-block: 72px 80px; } table.plain { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; } .plain th { text-align: left; font-weight: 500; color: var(--soft); font-size: 14px; } .plain th, .plain td { padding: 13px 20px 13px 0; border-bottom: 1px solid var(--line); white-space: nowrap; } .plain td:first-child { font-weight: 600; } .plain tr:last-child td { border: 0; }
+label { display: inline-flex; gap: 9px; align-items: center; margin-top: 18px; cursor: pointer; } input { accent-color: var(--series); width: 17px; height: 17px; }
+#tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--page); border-radius: 9px; padding: 9px 13px; font-size: 14px; max-width: 290px; white-space: pre-line; z-index: 5; } #tip[hidden] { display: none; }
+.track .limit { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed var(--miss); margin-left: -1px; } .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 30px; padding-top: 22px; border-top: 1px solid var(--line); } .facts dd { font-size: 14px; color: var(--soft); line-height: 1.35; } .facts dt { font: 700 26px/1.1 Red Hat Display, sans-serif; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.duo { display: grid; gap: 8px; } .duo + .duo { margin-top: 30px; } .duo h3 { font-size: 18px; display: flex; justify-content: space-between; gap: 16px; } .duo h3 span { font: 500 15px Red Hat Text, sans-serif; letter-spacing: 0; color: var(--soft); } .duo .line { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 12px; align-items: center; font-size: 15px; } .duo .line span:last-child { font-weight: 600; font-variant-numeric: tabular-nums; } .duo .cost { margin: 0; height: 22px; } .duo .cost.was { background: var(--band); }
+.checks { list-style: none; display: grid; gap: 14px; } .checks li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; align-items: baseline; } .checks b { font-size: 13px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--soft); } .checks li.caution b, .checks li.out b { color: var(--ink); } .checks code { font-size: 14px; overflow-wrap: anywhere; }
+.plain .down { color: var(--miss); font-weight: 600; } .plain .up { color: var(--good); font-weight: 600; } .plain td.wrap { white-space: normal; min-width: 220px; color: var(--soft); font-size: 14px; } .method { margin-top: 30px; border-top: 1px solid var(--line); padding-top: 18px; } .method summary { font-weight: 600; list-style: none; } .method summary::before { content: '+'; display: inline-block; width: 20px; color: var(--soft); } .method[open] summary::before { content: '−'; } .method ul { list-style: none; display: grid; gap: 10px; margin-top: 14px; color: var(--soft); max-width: 82ch; } summary::-webkit-details-marker { display: none; }
+@media (max-width: 900px) { .lead, .split { grid-template-columns: minmax(0, 1fr); } .lead { padding-top: 40px; } .split { padding-block: 52px; } .kpis div { grid-template-columns: 96px minmax(0, 1fr); } .kpis .big { font-size: 42px; } .wall td { min-width: 78px; padding-right: 12px; } .wall td:last-child { min-width: 70px; } .wall th { padding-right: 10px; } .trial { height: 22px; } .gauge { min-width: 44px; height: 22px; } .checks li { grid-template-columns: minmax(0, 1fr); gap: 2px; } .facts { grid-template-columns: minmax(0, 1fr); gap: 14px; } .facts div { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 14px; align-items: baseline; } .facts dt { font-size: 21px; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="hero band">
+  <div class="bar"><b><svg viewBox="0 0 26 26" aria-hidden="true"><g fill="#a9c1ff"><rect width="11" height="11" rx="3"/><rect x="15" width="11" height="11" rx="3"/><rect y="15" width="11" height="11" rx="3"/></g><rect x="16.200" y="16.200" width="8.600" height="8.600" rx="2" fill="none" stroke="#ff5c96" stroke-width="2.400"/></svg>PatchBench</b><span id="subtitle"></span></div>
+  <nav class="tabs" id="tabs" aria-label="Model compared" hidden></nav>
+  <div class="lead">
+    <div><p class="stamp" id="stamp"></p><h1 id="finding"></h1><p id="explain"></p><dl class="kpis" id="kpis"></dl></div>
+    <div><div class="scroll"><table class="wall few" id="wall"></table></div><p class="legend" id="legend"></p></div>
+  </div>
+</header>
+<main>
+  <div class="split band">
+    <section><h2 id="size-title"></h2><p id="size-text"></p><div class="rows" id="size"></div><dl class="facts" id="facts"></dl></section>
+    <section><h2 id="cost-title"></h2><p>Everything spent on the shared tasks, failed trials included, divided by the trials solved. These two are described, not tested.</p><div id="costs"></div></section>
+  </div>
+  <div class="tint band"><div class="split"><section><h2>Can these runs be compared?</h2><p id="fair-text"></p><h3 class="verdict" id="fair"></h3></section><section><ul class="checks" id="checks"></ul></section></div></div>
+  <section class="numbers band"><h2>Every task</h2><p>Each task is tested on its own with Fisher's exact test, and the result is corrected for the number of tasks examined.</p><div class="scroll"><table class="plain" id="summary"></table></div><details class="method"><summary>How this is decided</summary><ul id="method"></ul></details></section>
+</main>
+<div id="tip" role="status" hidden></div>
+<script type="application/json" id="data">"__DATA__"</script>
+<script>
+const data = JSON.parse(document.getElementById('data').textContent);
+const $ = (id) => document.getElementById(id);
+// Task and test names come from stored results, so text is only ever added as text nodes.
+const el = (tag, props = {}, ...children) => {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k === 'class' ? (node.className = v) : k.startsWith('aria-') || k === 'scope' || k === 'colspan' ? node.setAttribute(k, v) : (node[k] = v);
+  node.append(...children.filter((c) => c !== null && c !== undefined).map((c) => (c instanceof Node ? c : String(c))));
+  return node;
+};
+const at = (cls, left, width) => { const n = el('i', { class: cls }); n.style.left = `${left}%`; if (width !== undefined) n.style.width = `${width}%`; return n; };
+const pct = (x) => (x === null ? 'n/a' : `${Math.round(x * 100)}%`);
+const usd = (x) => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.1 ? `$${x.toFixed(3)}` : `$${x.toFixed(2)}`);
+const secs = (x) => (x === null ? 'n/a' : `${x.toFixed(1)}s`);
+const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const signed = (x) => `${x > 0 ? '+' : x < 0 ? '\u2212' : ''}${Math.round(Math.abs(x) * 100)}`;
+const pv = (p) => (p < 0.001 ? 'p < 0.001' : `p = ${p.toFixed(3)}`);
+const times = (r) => (r >= 10 ? Math.round(r) : r.toFixed(1).replace('.0', ''));
+const STAMPS = { regression: ['Gate failed', 'fail'], inconclusive: ['Gate undecided', 'unsure'], holds: ['Gate passed', ''], improved: ['Gate passed', ''], incomparable: ['Cannot compare', 'unsure'] };
+const MOVES = { regressed: 'regressed', improved: 'improved', unchanged: 'no change', lower: 'not proven', higher: 'not proven' };
+const READINGS = { regressed: 'Regressed', improved: 'Improved', unchanged: 'No change', lower: 'Lower, not proven', higher: 'Higher, not proven' };
+let current = Math.max(0, data.pairs.findIndex((p) => p.verdict === data.verdict));
+
+const tip = $('tip');
+const withTip = (node, text) => {
+  const show = (x, y) => { tip.textContent = text; tip.hidden = false; const b = tip.getBoundingClientRect(); tip.style.left = `${Math.max(8, Math.min(x + 12, innerWidth - b.width - 8))}px`; tip.style.top = `${y + 16 + b.height > innerHeight ? y - b.height - 12 : y + 16}px`; };
+  node.addEventListener('pointermove', (e) => show(e.clientX, e.clientY));
+  node.addEventListener('pointerleave', () => { tip.hidden = true; });
+  node.addEventListener('focus', () => { const b = node.getBoundingClientRect(); show(b.left, b.bottom - 8); });
+  node.addEventListener('blur', () => { tip.hidden = true; });
+  // A chart mark has no text of its own, so a screen reader is given the same words as the tip.
+  if (!node.hasAttribute('aria-label')) { node.setAttribute('role', 'img'); node.setAttribute('aria-label', text.replaceAll('\n', ', ')); }
+  return node;
+};
+const table = (target, head, rows) => target.replaceChildren(el('thead', {}, el('tr', {}, ...head.map((h) => el('th', { scope: 'col' }, ...[h].flat())))), el('tbody', {}, ...rows));
+const box = (kind) => {
+  const node = el('i', { class: `trial ${kind}` });
+  if (kind !== 'miss') return node;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 12 12');
+  const cross = document.createElementNS('http://www.w3.org/2000/svg', 'path'); cross.setAttribute('d', 'M2 2l8 8M10 2l-8 8');
+  svg.append(cross); node.append(svg);
+  return node;
+};
+const KINDS = { solved: '', miss: 'miss', none: 'none' };
+// Past a handful of trials the marks are too small to read, so the share solved is drawn as one bar.
+const gauge = (share) => { const fill = el('i'); fill.style.width = `${share * 100}%`; return el('span', { class: 'gauge' }, fill); };
+const marks = (side, who, crowded) => withTip(el('div', { class: 'group', tabIndex: 0 }, ...(crowded ? [gauge(side.solved / side.scored), el('small', {}, `${side.solved}/${side.scored}`)] : side.marks.map((m) => box(KINDS[m])))), `${who}\n${side.solved} of ${many(side.scored, 'trial')} solved${side.unscored ? `\n${side.unscored} not scored` : ''}`);
+const reading = (t, tasks) => {
+  const p = t.difference < 0 ? t.pLower : t.pHigher, adjusted = t.difference < 0 ? t.pLowerAdjusted : t.pHigherAdjusted;
+  const lines = [`${t.title}: ${READINGS[t.movement].toLowerCase()}`, `${t.candidate.solved} of ${t.candidate.scored} solved, was ${t.baseline.solved} of ${t.baseline.scored}`];
+  if (t.difference !== 0) lines.push(`Fisher's exact test, ${pv(p)}`, `${pv(adjusted)} after allowing for ${many(tasks, 'task')}`);
+  if (t.difference < 0 && t.newFailures.length) lines.push(`Newly failing: ${t.newFailures.slice(0, 3).map((f) => f.name).join('; ')}${t.newFailures.length > 3 ? `, and ${t.newFailures.length - 3} more` : ''}`);
+  return lines.join('\n');
+};
+const duo = (title, change, before, after, format) => {
+  const top = Math.max(before ?? 0, after ?? 0);
+  const line = (name, value, cls) => { const bar = el('div', { class: `cost ${cls}` }); bar.style.width = `${top && value !== null ? (value / top) * 100 : 0}%`; bar.hidden = value === null; return el('div', { class: 'line' }, el('span', { class: 'soft' }, name), el('div', {}, bar), el('span', {}, format(value))); };
+  return el('div', { class: 'duo' }, el('h3', {}, title, el('span', {}, change)), line('Baseline', before, 'was'), line('Candidate', after, ''));
+};
+
+function render() {
+  const p = data.pairs[current], o = p.overall, same = p.baseline.modelId === p.candidate.modelId;
+  const names = same ? ['Baseline', 'Candidate'] : [p.baseline.modelId, p.candidate.modelId];
+  $('tabs').hidden = data.pairs.length < 2;
+  $('tabs').replaceChildren(...data.pairs.map((x, i) => { const b = el('button', { type: 'button', 'aria-pressed': String(i === current) }, x.candidate.modelId); b.addEventListener('click', () => { current = i; render(); }); return b; }));
+  $('stamp').textContent = STAMPS[p.verdict][0];
+  $('stamp').className = `stamp ${STAMPS[p.verdict][1]}`;
+  $('finding').textContent = p.headline;
+  $('explain').textContent = p.explanation;
+  const side = (s, role) => el('div', {}, el('dd', { class: 'big' }, pct(s.rate)), el('dt', {}, same ? role : `${role}: ${s.modelId}`), el('dd', {}, `${s.solved} of ${many(s.scored, 'trial')} solved${s.costPerSolve === null ? '' : `, ${usd(s.costPerSolve)} per solve`}`));
+  $('kpis').replaceChildren(side(p.baseline, 'Baseline'), side(p.candidate, 'Candidate'), ...(o ? [el('div', {}, el('dd', { class: 'big' }, signed(o.difference)), el('dt', {}, 'Change, in points'), el('dd', {}, `${signed(o.interval.low)} to ${signed(o.interval.high)} cannot be ruled out`))] : []));
+
+  const crowded = p.tasks.some((t) => Math.max(t.baseline.marks.length, t.candidate.marks.length) > 6);
+  table($('wall'), ['', ['Baseline', same ? null : el('small', {}, p.baseline.modelId)], ['Candidate', same ? null : el('small', {}, p.candidate.modelId)], 'Change'], [
+    ...p.tasks.map((t) => el('tr', {}, el('th', { scope: 'row' }, t.title, t.difficulty ? el('small', {}, t.difficulty) : null), el('td', {}, marks(t.baseline, names[0], crowded)), el('td', {}, marks(t.candidate, names[1], crowded)),
+      el('td', {}, withTip(el('span', { class: `move ${t.movement}`, tabIndex: 0 }, el('b', {}, t.difference === 0 ? 'Level' : signed(t.difference)), t.difference === 0 ? null : el('small', {}, MOVES[t.movement])), reading(t, p.tasks.length))))),
+    ...p.excluded.map((e) => el('tr', {}, el('th', { scope: 'row' }, e.title), el('td', { class: 'out', colspan: 3 }, withTip(el('span', { tabIndex: 0 }, 'Left out'), `Left out because ${e.reason}`)))),
+  ]);
+  const all = p.tasks.flatMap((t) => [...t.baseline.marks, ...t.candidate.marks]);
+  $('legend').replaceChildren(...(crowded ? [el('span', {}, gauge(0.6), 'Share of trials solved')] : [['', 'Solved', 'solved'], ['miss', 'Not solved', 'miss'], ['none', 'Not scored', 'none']].filter(([, , m]) => all.includes(m)).map(([kind, name]) => el('span', {}, box(kind), name))));
+
+  const cut = -data.options.clearWithin / 100;
+  $('size-title').textContent = !o ? 'Nothing to measure' : o.interval.low >= cut ? `Any drop is under ${Math.round(Math.abs(Math.min(0, o.interval.low)) * 100) + 1} points` : o.interval.high < 0 ? `A drop of at least ${Math.round(-o.interval.high * 100)} points` : `Anything from ${signed(o.interval.low)} to ${signed(o.interval.high)} points is possible`;
+  $('size-text').textContent = `The dot is the measured change in solve rate. The band is every change these trials cannot rule out at ${Math.round((1 - data.options.alpha) * 100)}% confidence. An all-clear needs the band to stay right of the dashed line, ${data.options.clearWithin} points down.`;
+  const place = (v) => (v + 1) * 50;
+  $('size').replaceChildren(...(o ? [el('div', {}, el('div', { class: 'name' }, el('span', {}, 'Candidate worse'), el('span', {}, 'Candidate better')),
+    withTip(el('div', { class: 'track', tabIndex: 0 }, at('zero', 50), at('limit', place(cut)), at('range', place(o.interval.low), place(o.interval.high) - place(o.interval.low)), at('dot', place(o.difference))), `${signed(o.difference)} points measured\n${signed(o.interval.low)} to ${signed(o.interval.high)} cannot be ruled out`)),
+    el('div', { class: 'ticks' }, ...[-100, -50, 0, 50, 100].map((t) => { const s = el('span', {}, t > 0 ? `+${t}` : t); s.style.left = `${(t + 100) / 2}%`; return s; }))] : []));
+  $('facts').replaceChildren(...(o ? [[`${o.fell} down, ${o.rose} up`, `of ${many(o.tasks, 'shared task')}; ${o.tasks - o.fell - o.rose} level`], [pv(o.pLower).replace('p = ', '').replace('p ', ''), `chance of a drop this consistent if nothing changed. A regression needs under ${data.options.alpha}`], [`${data.options.maxDrop} points`, 'of drop tolerated before the gate fails']].map(([big, small]) => el('div', {}, el('dt', {}, big), el('dd', {}, small))) : []));
+
+  const b = p.baseline, c = p.candidate, r = b.costPerSolve > 0 && c.costPerSolve > 0 ? c.costPerSolve / b.costPerSolve : null;
+  $('cost-title').textContent = r === null ? 'Cost and time' : r >= 1.15 ? `Each solve now costs ${times(r)} times as much` : r <= 1 / 1.15 ? `Each solve now costs ${times(1 / r)} times less` : 'Each solve costs about the same';
+  const dt = b.medianSeconds === null || c.medianSeconds === null ? null : Number(c.medianSeconds.toFixed(1)) - Number(b.medianSeconds.toFixed(1));
+  $('costs').replaceChildren(
+    duo('Cost per solve', r === null ? 'no cost recorded' : `${r >= 1 ? '+' : '\u2212'}${Math.round(Math.abs(r - 1) * 100)}%`, b.costPerSolve, c.costPerSolve, usd),
+    duo('Median time per trial', dt === null ? '' : `${dt >= 0 ? '+' : '\u2212'}${Math.abs(dt).toFixed(1)}s`, b.medianSeconds, c.medianSeconds, secs));
+
+  const total = p.tasks.length + p.excluded.length;
+  $('fair').textContent = !p.tasks.length ? 'No: not one task can be paired' : p.excluded.length ? `Partly: ${p.excluded.length} of ${many(total, 'task')} left out` : p.warnings.length ? `Yes, with ${many(p.warnings.length, 'caution')}` : `Yes: all ${many(total, 'task')} match`;
+  $('fair-text').textContent = 'A task is compared only when both runs attempted it in the same version. Anything else that differs between the runs is listed, so a change in the harness is never mistaken for a change in the model.';
+  const check = (kind, label, ...body) => el('li', { class: kind }, el('b', {}, label), el('span', {}, ...body));
+  const checks = [...p.excluded.map((e) => check('out', 'Left out', el('code', {}, e.taskId), `, because ${e.reason}.`)), ...p.warnings.map((w) => check('caution', 'Caution', w)), ...p.notes.map((n) => check('', 'Note', n)), ...p.limits.map((l) => check('', 'Limit', l))];
+  $('checks').replaceChildren(...(checks.length ? checks : [check('', 'Checked', 'Same tasks, same task versions and same harness settings on both sides.')]));
+
+  const tone = (t) => (t.difference < 0 ? 'down' : t.difference > 0 ? 'up' : '');
+  table($('summary'), ['Task', 'Baseline', 'Candidate', 'Change', 'p (exact)', 'After correction', 'Reading', 'Median time', 'Newly failing tests'], p.tasks.map((t) => el('tr', {},
+    el('td', {}, t.title), el('td', {}, `${t.baseline.solved} of ${t.baseline.scored}`), el('td', {}, `${t.candidate.solved} of ${t.candidate.scored}`), el('td', { class: tone(t) }, t.difference === 0 ? '0' : signed(t.difference)),
+    el('td', {}, t.difference === 0 ? '' : pv(t.difference < 0 ? t.pLower : t.pHigher).replace('p = ', '').replace('p ', '')), el('td', {}, t.difference === 0 ? '' : pv(t.difference < 0 ? t.pLowerAdjusted : t.pHigherAdjusted).replace('p = ', '').replace('p ', '')),
+    el('td', { class: t.movement === 'regressed' ? 'down' : t.movement === 'improved' ? 'up' : '' }, READINGS[t.movement]), el('td', {}, `${secs(t.baseline.medianSeconds)} to ${secs(t.candidate.medianSeconds)}`),
+    el('td', { class: 'wrap' }, t.difference < 0 ? `${t.newFailures.slice(0, 3).map((f) => f.name).join('; ')}${t.newFailures.length > 3 ? `, and ${t.newFailures.length - 3} more` : ''}` : ''))));
+  $('method').replaceChildren(...data.method.map((m) => el('li', {}, m)));
+}
+
+$('subtitle').textContent = `Regression gate, ${new Date(data.createdAt).toLocaleDateString(undefined, { dateStyle: 'long' })}`;
+document.title = `PatchBench: ${data.baseline === data.candidate ? data.baseline : `${data.baseline} against ${data.candidate}`}`;
+render();
+</script>
+</body>
+</html>

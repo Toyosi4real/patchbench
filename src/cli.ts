@@ -2,7 +2,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { compareRuns, exitCode, loadSide, markdownCompare, textCompare } from './compare.ts';
+import { compareRuns, exitCode, loadSide, markdownCompare, textCompare, writeCompareDashboard } from './compare.ts';
 import { loadConfig } from './config.ts';
 import { Journal } from './journal.ts';
 import { buildReport, dollars, textReport, writeDashboard } from './report.ts';
@@ -33,6 +33,7 @@ const HELP = `patchbench: test AI coding models on real tasks with hidden tests
       --require-evidence   Exit 3 when there is too little evidence either way
       --markdown <file>    Write a summary for a pull-request comment
       --json <file>        Write the full report as JSON
+      --html <file>        Where to write the comparison dashboard
 `;
 
 const runDirectory = (name: string): string => {
@@ -52,7 +53,7 @@ async function main(): Promise<void> {
     options: {
       config: { type: 'string' }, run: { type: 'string' }, tasks: { type: 'string' }, help: { type: 'boolean', short: 'h' },
       'baseline-model': { type: 'string' }, 'candidate-model': { type: 'string' }, alpha: { type: 'string' }, 'max-drop': { type: 'string' }, 'clear-within': { type: 'string' },
-      'require-evidence': { type: 'boolean' }, markdown: { type: 'string' }, json: { type: 'string' },
+      'require-evidence': { type: 'boolean' }, markdown: { type: 'string' }, json: { type: 'string' }, html: { type: 'string' },
     },
   });
   const command = positionals[0];
@@ -117,6 +118,10 @@ async function main(): Promise<void> {
       console.log(`\n${textCompare(result)}\n`);
       if (values.markdown) { await fs.writeFile(values.markdown, markdownCompare(result)); console.log(`Markdown:  ${values.markdown}`); }
       if (values.json) { await fs.writeFile(values.json, `${JSON.stringify(result, null, 2)}\n`); console.log(`JSON:      ${values.json}`); }
+      const [only] = result.pairs;
+      const who = result.pairs.length === 1 && only!.baseline.modelId !== only!.candidate.modelId ? `-${only!.baseline.modelId}-vs-${only!.candidate.modelId}` : '';
+      const name = (result.baseline === result.candidate ? `${result.baseline}${who}` : `${result.baseline}-vs-${result.candidate}${who}`).replaceAll(/[^\w.-]+/g, '-');
+      console.log(`Dashboard: ${await writeCompareDashboard(result, values.html ?? path.join(PROJECT_ROOT, 'runs', 'comparisons', `${name}.html`))}`);
       process.exitCode = exitCode(result, values['require-evidence']);
       return;
     }
