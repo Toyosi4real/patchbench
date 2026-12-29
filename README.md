@@ -65,6 +65,63 @@ npm run bench -- report --run controls                   # print saved results a
 
 A run is saved in `runs/<name>/`, and the name defaults to the config file's name. `run` exits with code 2 when the spending limit stopped it before every trial had started.
 
+## Gate a change
+
+`compare` answers one question: did the candidate get worse than the baseline? It pairs two saved runs task by task, runs nothing and costs nothing, and exits with a code a CI job can act on.
+
+```sh
+# Two runs of the same models, for example before and after a change to the prompt
+npm run bench -- compare before after --markdown gate.md --json gate.json
+
+# Two models inside the published results: would swapping Sonnet for Haiku be a regression?
+npm run bench -- compare results/claude-code-2026-12-26.jsonl,results/claude-code-expert-2026-12-26.jsonl \
+                         results/claude-code-2026-12-26.jsonl,results/claude-code-expert-2026-12-26.jsonl \
+                         --baseline-model sonnet --candidate-model haiku
+```
+
+The second command prints this, shortened here to the tasks that moved:
+
+```text
+claude-code-sonnet-5.6 (baseline) -> claude-code-haiku-5.5 (candidate)
+UNSURE  Not enough evidence: the 14 point drop could be chance
+  The candidate solved 31 of 36 trials and the baseline 36 of 36, over 12 shared tasks. 4 tasks fell
+  and 0 rose, which chance alone would produce with p = 0.063; that is not below 0.05. It is not an
+  all-clear either: a drop of up to 32 points is still consistent with these trials.
+
+  Task             Baseline  Candidate  Change  p (exact)  Reading
+  async-pool       3/3       1/3        -67     0.200      lower, not proven
+  csv-stream       3/3       2/3        -33     0.500      lower, not proven
+  upgradable-lock  3/3       2/3        -33     0.500      lower, not proven
+  cron-timezones   3/3       2/3        -33     0.500      lower, not proven
+
+  Solve rate       100%      86%        -14 points (95% interval -32 to +8)
+  Cost per solve   $0.075    $0.013     0.17x
+  Median time      28.3s     31.4s      +3.1s
+
+  Caution: Task versions and harness settings could not be checked for either run: ... are bare
+  results files with no manifest.
+```
+
+There are three possible answers, and the middle one is the common one with few trials:
+
+| Answer | Meaning | Exit code |
+|---|---|---|
+| Regression | a drop is statistically supported and larger than `--max-drop` | 1 |
+| Not enough evidence | neither a drop nor its absence can be shown | 0, or 3 with `--require-evidence` |
+| No regression, or improved | a drop of more than `--clear-within` points is ruled out | 0 |
+
+Exit code 2 means the runs could not be compared at all. The control subjects show the other two answers: in a control run, `--baseline-model oracle --candidate-model null` fails the gate, and two control runs of 15 trials each pass it for the oracle.
+
+**How it decides.** The tests are exact; none relies on a bell-curve approximation, which is wrong at these sample sizes.
+
+- *Overall:* an exact paired sign-flip test on each task's change in solve rate. If the two runs were interchangeable, each task's change was as likely to point the other way, so the observed total is ranked among every such flip. The task is the unit, as everywhere in PatchBench. It is the same test as the dashboard's, one-sided: the p = 0.125 in the results above is its two-sided value.
+- *Each task:* Fisher's exact test on solved and unsolved trials, with Holm's correction for the number of tasks examined. A task that clearly broke fails the gate even when the average hides it.
+- *How large:* the difference between two exact (Clopper-Pearson) intervals. Unlike resampling it stays honest when every trial was solved: 36 of 36 on both sides still leaves room for an 11 point drop, so that is reported as not enough evidence instead of an all-clear.
+
+**What is compared.** Only tasks both runs attempted in the same version, checked by content hash. A task that was edited, added, removed or never scored on one side is left out and listed with the reason. Different step or time limits, a different setup, different trial counts and results files with no manifest are called out as cautions. Cost per solve and median time are shown as plain differences and not tested.
+
+Each side is a run name, a run folder or a results `.jsonl` file, and several can be joined with commas. Without `--baseline-model` and `--candidate-model`, models with the same name are paired. `--alpha` sets the p-value needed (default 0.05), `--max-drop` the drop that is tolerated (default 0 points) and `--clear-within` the allowance for an all-clear (default 10 points). `--markdown` writes a summary sized for a pull-request comment and `--json` the full report.
+
 ## Config settings
 
 | Setting | Default | Meaning |
@@ -122,7 +179,8 @@ Create `tasks/<name>/` with `task.json`, `prompt.md`, `workspace/`, `hidden/hidd
 | `src/sandbox.ts` | isolates commands |
 | `src/grader.ts` | runs hidden tests and classifies the outcome |
 | `src/providers/` | one adapter per kind of model |
-| `src/stats.ts` | intervals and paired comparison |
+| `src/stats.ts` | intervals, paired comparison and the exact tests |
+| `src/compare.ts` | the regression gate |
 | `src/journal.ts` | crash-safe results and resuming |
 | `src/report.ts`, `assets/dashboard.html` | terminal summary and dashboard |
 

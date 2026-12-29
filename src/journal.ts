@@ -33,6 +33,19 @@ const parseManifest = (file: string, text: string): Manifest => {
   }
 };
 
+/** One result per line. A line cut short by a crash is skipped. */
+export function parseResults(text: string): TrialResult[] {
+  const results: TrialResult[] = [];
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    try { results.push(JSON.parse(line) as TrialResult); } catch { /* a line cut short by a crash */ }
+  }
+  return results;
+}
+
+/** The latest attempt for each trial. */
+export const latestAttempts = (attempts: TrialResult[]): TrialResult[] => [...new Map(attempts.map((r) => [r.key, r])).values()];
+
 /** Append-only results, so a crash loses at most the trial that was in progress. */
 export class Journal {
   readonly dir: string;
@@ -61,18 +74,12 @@ export class Journal {
 
   /** Every attempt ever recorded, including retried infrastructure errors. Used for spend. */
   async attempts(): Promise<TrialResult[]> {
-    const text = await fs.readFile(path.join(this.dir, 'results.jsonl'), 'utf8').catch(() => '');
-    const results: TrialResult[] = [];
-    for (const line of text.split('\n')) {
-      if (!line) continue;
-      try { results.push(JSON.parse(line) as TrialResult); } catch { /* a line cut short by a crash */ }
-    }
-    return results;
+    return parseResults(await fs.readFile(path.join(this.dir, 'results.jsonl'), 'utf8').catch(() => ''));
   }
 
   /** The latest attempt for each trial. */
   async results(): Promise<TrialResult[]> {
-    return [...new Map((await this.attempts()).map((r) => [r.key, r])).values()];
+    return latestAttempts(await this.attempts());
   }
 
   async record(trace: Trace): Promise<void> {

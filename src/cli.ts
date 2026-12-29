@@ -1,6 +1,8 @@
 #!/usr/bin/env node
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { compareRuns, exitCode, loadSide, markdownCompare, textCompare } from './compare.ts';
 import { loadConfig } from './config.ts';
 import { Journal } from './journal.ts';
 import { buildReport, dollars, textReport, writeDashboard } from './report.ts';
@@ -17,6 +19,20 @@ const HELP = `patchbench: test AI coding models on real tasks with hidden tests
       --run <name>         Name of the run (default: the config file's name)
       --tasks <a,b>        Only these tasks
   report --run <name>      Print the results and rebuild the dashboard
+  compare <baseline> <candidate>
+                           Regression gate: pair two stored runs task by task.
+                           Each is a run name, a run folder or a results .jsonl
+                           file; join several with commas. Exits 1 on a
+                           supported regression, 2 when the runs cannot be compared.
+      --baseline-model <id>, --candidate-model <id>
+                           Which model on each side (default: models of the same name)
+      --alpha <p>          p-value needed to call a change (default 0.05)
+      --max-drop <points>  Drop in solve rate that is tolerated (default 0)
+      --clear-within <points>
+                           Give an all-clear only when a larger drop is ruled out (default 10)
+      --require-evidence   Exit 3 when there is too little evidence either way
+      --markdown <file>    Write a summary for a pull-request comment
+      --json <file>        Write the full report as JSON
 `;
 
 const runDirectory = (name: string): string => {
@@ -33,7 +49,11 @@ async function report(name: string): Promise<void> {
 async function main(): Promise<void> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { config: { type: 'string' }, run: { type: 'string' }, tasks: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+    options: {
+      config: { type: 'string' }, run: { type: 'string' }, tasks: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+      'baseline-model': { type: 'string' }, 'candidate-model': { type: 'string' }, alpha: { type: 'string' }, 'max-drop': { type: 'string' }, 'clear-within': { type: 'string' },
+      'require-evidence': { type: 'boolean' }, markdown: { type: 'string' }, json: { type: 'string' },
+    },
   });
   const command = positionals[0];
   if (values.help || !command) return void console.log(HELP);
@@ -77,6 +97,29 @@ async function main(): Promise<void> {
     case 'report':
       if (!values.run) throw new Error('report needs --run <name>');
       return await report(values.run);
+    case 'compare': {
+      const number = (flag: 'alpha' | 'max-drop' | 'clear-within'): number | undefined => {
+        if (values[flag] === undefined) return undefined;
+        if (values[flag].trim() === '' || !Number.isFinite(Number(values[flag]))) throw new Error(`--${flag} needs a number, not "${values[flag]}"`);
+        return Number(values[flag]);
+      };
+      // A gate that cannot do its work must not look like a regression, or like a pass.
+      let result;
+      try {
+        if (positionals.length !== 3) throw new Error('compare needs a baseline and a candidate: compare <baseline> <candidate>');
+        const given = { baselineModel: values['baseline-model'], candidateModel: values['candidate-model'], alpha: number('alpha'), maxDrop: number('max-drop'), clearWithin: number('clear-within') };
+        result = compareRuns(await loadSide(positionals[1]!), await loadSide(positionals[2]!), Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined)));
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : error);
+        process.exitCode = 2;
+        return;
+      }
+      console.log(`\n${textCompare(result)}\n`);
+      if (values.markdown) { await fs.writeFile(values.markdown, markdownCompare(result)); console.log(`Markdown:  ${values.markdown}`); }
+      if (values.json) { await fs.writeFile(values.json, `${JSON.stringify(result, null, 2)}\n`); console.log(`JSON:      ${values.json}`); }
+      process.exitCode = exitCode(result, values['require-evidence']);
+      return;
+    }
     default:
       throw new Error(`Unknown command: ${command}\n\n${HELP}`);
   }
