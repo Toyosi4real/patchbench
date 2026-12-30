@@ -45,7 +45,7 @@ export async function grade(task: Task, produced: Snapshot, trialRoot: string, t
   for (const { suite, file, expected } of suites) {
     const result = await run(file, 60_000);
     const first = matchOutcomes(expected, suite, result.output, result.timedOut);
-    outcomes.push(...(result.timedOut ? await gradeAlone(first, async (name) => {
+    outcomes.push(...(first.some(isSilenced) ? await gradeAlone(first, async (name) => {
       const alone = await run(file, ALONE_MS, [`--test-name-pattern=^${RegExp.escape(name)}$`]);
       return matchOutcomes([name], suite, alone.output, alone.timedOut)[0]!;
     }) : first));
@@ -56,20 +56,24 @@ export async function grade(task: Task, produced: Snapshot, trialRoot: string, t
 /** Longer than the time limit of one test, so only code that never gives control back is stopped by it. */
 const ALONE_MS = 15_000;
 
+const TIMED_OUT = 'Test run timed out';
+const NO_REPORT = 'Test never reported a result';
+
+/** Kept from reporting by another test that hung or used up all memory, as opposed to code that failed to load or chose to quit. */
+const isSilenced = (t: TestOutcome): boolean => t.error === TIMED_OUT || Boolean(t.error?.startsWith(`${NO_REPORT}. The test file failed: FATAL ERROR`));
+
 /**
- * Code that loops forever blocks the whole test file, so tests that would pass never get to report.
+ * Code that loops forever, or uses up all memory, takes the whole test file with it, so tests that would pass never get to report.
  * Each silent test is therefore run again by itself. This can only add detail, never a solve:
- * if every one of them passes alone, the file as a whole still hung, and they stay failed.
+ * if every one of them passes alone, the file as a whole still did not finish, and they stay failed.
  */
 export async function gradeAlone(outcomes: TestOutcome[], runAlone: (name: string) => Promise<TestOutcome>): Promise<TestOutcome[]> {
-  const silent = outcomes.filter((t) => t.error === TIMED_OUT);
+  const silent = outcomes.filter(isSilenced);
   const again = new Map<string, TestOutcome>();
   await forEachLimit(silent, 2, async ({ name }) => { again.set(name, await runAlone(name)); });
   if ([...again.values()].every((t) => t.passed)) return outcomes.map((t) => (again.has(t.name) ? { ...t, error: 'Passed when run alone, but the test file as a whole never finished' } : t));
   return outcomes.map((t) => again.get(t.name) ?? t);
 }
-
-const TIMED_OUT = 'Test run timed out';
 
 /** A test counts as passed only if we expected it by name and saw it pass. Silence is failure. */
 export function matchOutcomes(expected: string[], suite: TestOutcome['suite'], output: string, timedOut: boolean): TestOutcome[] {
@@ -87,7 +91,7 @@ export function matchOutcomes(expected: string[], suite: TestOutcome['suite'], o
   return expected.map((name) => {
     const hit = seen.get(name);
     if (hit) return { name, suite, passed: hit.passed, ...(hit.error ? { error: hit.error } : {}) };
-    return { name, suite, passed: false, error: timedOut ? TIMED_OUT : `Test never reported a result${crash ? `. The test file failed: ${crash}` : ''}` };
+    return { name, suite, passed: false, error: timedOut ? TIMED_OUT : `${NO_REPORT}${crash ? `. The test file failed: ${crash}` : ''}` };
   });
 }
 

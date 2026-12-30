@@ -230,6 +230,10 @@ test('a missing, skipped or failed test is never a pass', () => {
 
 test('tests silenced by a hang are run alone, which can add detail but never a solve', async () => {
   const first = matchOutcomes(['a', 'b', 'c', 'd'], 'hidden', [JSON.stringify({ name: 'a', passed: true }), JSON.stringify({ name: 'b', passed: false, error: 'wrong' })].join('\n'), true);
+  // Running out of memory silences the rest in the same way. Code that fails to load, or quits, does not: nothing would change.
+  const after = (crash: string) => matchOutcomes(['a', 'b'], 'hidden', [JSON.stringify({ name: 'a', passed: true }), JSON.stringify({ crash })].join('\n'), false);
+  const rerun = async (crash: string) => { const names: string[] = []; await gradeAlone(after(crash), async (name) => { names.push(name); return { name, suite: 'hidden', passed: true }; }); return names; };
+  assert.deepEqual([await rerun('FATAL ERROR: heap out of memory'), await rerun('SyntaxError: x'), await rerun('ended early with exit code 3')], [['b'], [], []]);
   const asked: string[] = [];
   const alone = (hangs: string[]) => gradeAlone(first, async (name) => { asked.push(name); return { name, suite: 'hidden', passed: !hangs.includes(name), ...(hangs.includes(name) ? { error: 'Test run timed out' } : {}) }; });
   assert.deepEqual((await alone(['c'])).map((t) => [t.name, t.passed, t.error]), [['a', true, undefined], ['b', false, 'wrong'], ['c', false, 'Test run timed out'], ['d', true, undefined]]);
