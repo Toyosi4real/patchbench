@@ -68,6 +68,11 @@ export function parseResults(text: string): TrialResult[] {
 /** The latest attempt for each trial. */
 export const latestAttempts = (attempts: TrialResult[]): TrialResult[] => [...new Map(attempts.map((r) => [r.key, r])).values()];
 
+const isRunning = (pid: number): boolean => {
+  // Signal 0 only asks whether the process exists. A refusal means it does, under another user.
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
+};
+
 /** Append-only results, so a crash loses at most the trial that was in progress. */
 export class Journal {
   readonly dir: string;
@@ -83,6 +88,28 @@ export class Journal {
     }
     // Continuing a run keeps the date it started, which is the date its report shows.
     await writeWhole(file, JSON.stringify({ ...manifest, createdAt: earlier?.createdAt ?? manifest.createdAt }, null, 2));
+  }
+
+  /**
+   * Claims the run for this process. Two at once would run, and pay for, the same trials twice.
+   * A claim left by a process that no longer exists is taken over. Returns the function that gives it up.
+   */
+  async lock(): Promise<() => Promise<void>> {
+    await fs.mkdir(this.dir, { recursive: true });
+    const file = path.join(this.dir, 'run.lock');
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await fs.writeFile(file, String(process.pid), { flag: 'wx' });
+        return () => fs.rm(file, { force: true });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
+      const owner = Number(await fs.readFile(file, 'utf8').catch(() => ''));
+      if (attempt > 3 || (owner > 0 && isRunning(owner))) {
+        throw new Error(`The run "${path.basename(this.dir)}" is already in progress${owner ? ` in process ${owner}` : ''}. Wait for it, or use a new --run name. If nothing is running, delete ${file}.`);
+      }
+      await fs.rm(file, { force: true });
+    }
   }
 
   async manifest(): Promise<Manifest> {

@@ -112,10 +112,15 @@ export async function runTrial(job: Job, config: BenchConfig, budget: Budget, ba
   return { result, steps, changes: diff };
 }
 
-export async function runBench(
-  runId: string, runDir: string, config: BenchConfig, tasks: Task[], log: (line: string) => void,
-): Promise<{ results: TrialResult[]; notStarted: number; errors: number; spent: number }> {
+export interface BenchSummary { results: TrialResult[]; notStarted: number; errors: number; spent: number }
+
+export async function runBench(runId: string, runDir: string, config: BenchConfig, tasks: Task[], log: (line: string) => void): Promise<BenchSummary> {
   const journal = new Journal(runDir);
+  const release = await journal.lock();
+  try { return await runLocked(journal, runId, config, tasks, log); } finally { await release(); }
+}
+
+async function runLocked(journal: Journal, runId: string, config: BenchConfig, tasks: Task[], log: (line: string) => void): Promise<BenchSummary> {
   const manifest: Manifest = {
     version: 1, runId, createdAt: new Date().toISOString(), node: process.version, platform: process.platform, config,
     tasks: tasks.map(({ id, title, category, difficulty, hash }) => ({ id, title, category, difficulty, hash })),

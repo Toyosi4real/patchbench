@@ -350,6 +350,19 @@ test('a manifest or trace cut short by an interruption is handled, and none is l
   await assert.rejects(journal.open(manifest()), /manifest\.json is damaged .* new --run name/);
 });
 
+test('a run in progress cannot be started again, and a claim left by a crash is taken over', async () => {
+  const journal = new Journal(path.join(dir, 'locked'));
+  const release = await journal.lock();
+  await assert.rejects(journal.lock(), new RegExp(`The run "locked" is already in progress in process ${process.pid}\\. .*run\\.lock`));
+  await release();
+  const gone = spawnSync(process.execPath, ['-e', '']).pid;
+  for (const left of [String(gone), '', 'x']) {
+    await fs.writeFile(path.join(journal.dir, 'run.lock'), left);
+    await (await journal.lock())();
+  }
+  await assert.rejects(fs.access(path.join(journal.dir, 'run.lock')));
+});
+
 test('embedded results cannot break out of the page', () => {
   const text = embedJson({ x: '</script><script>alert(1)</script>' });
   assert.ok(!text.includes('<'));

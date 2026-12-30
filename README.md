@@ -52,7 +52,7 @@ ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.co
 npm run bench -- run --config configs/anthropic-api.json
 ```
 
-`configs/local-example.json` shows how to add any server that speaks the Chat Completions format. Running the same command again continues a run that stopped. Ctrl-C stops the agents and commands in progress; trials that had finished are kept. Check the prices in a config before relying on its costs; the Claude ones were copied in December 2026.
+`configs/local-example.json` shows how to add any server that speaks the Chat Completions format. Running the same command again continues a run that stopped. A run that is still in progress refuses to be started a second time, which would pay for its trials twice. Ctrl-C stops the agents and commands in progress; trials that had finished are kept. Check the prices in a config before relying on its costs; the Claude ones were copied in December 2026.
 
 ## Other commands
 
