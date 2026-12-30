@@ -143,6 +143,18 @@ test('file tools stay inside the workspace, even through links', async () => {
   assert.ok(![...(await snapshot(ws)).values()].includes('SECRET'));
 });
 
+test('a named pipe left in the workspace cannot make the file tools wait for ever', { skip }, async () => {
+  const tools = new ToolBox(spec, 1000);
+  await sh('mkfifo pipe && ln -s pipe to-pipe && mkdir folder');
+  const call = (name: string, input: object) => Promise.race([tools.execute({ id: '1', name, input }, new AbortController().signal), sleep(1500, { content: 'still waiting', isError: false })]);
+  for (const file of ['pipe', 'to-pipe']) {
+    for (const [name, input] of [['read_file', {}], ['write_file', { content: 'x' }], ['edit_file', { old_text: 'a', new_text: 'b' }]] as const) {
+      assert.deepEqual(await call(name, { path: file, ...input }), { content: `Error: Not a regular file: ${file}`, isError: true }, `${name} ${file}`);
+    }
+  }
+  assert.match((await call('read_file', { path: 'folder' })).content, /EISDIR/);
+});
+
 test('bubblewrap mounts only what is listed', () => {
   const args = bubblewrapArgs(spec);
   assert.ok(args.includes('--unshare-all'));

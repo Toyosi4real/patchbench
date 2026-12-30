@@ -37,6 +37,9 @@ export async function confine(root: string, requested: string): Promise<string> 
     throw new PathError(`Path goes through a broken link: ${requested}`);
   });
   if (!inside(realRoot, real)) throw new PathError(`Path is outside the workspace: ${requested}`);
+  // Opening a pipe waits for its other end, which may never come, and nothing could interrupt it.
+  const stat = await fs.stat(real);
+  if (!stat.isFile() && !stat.isDirectory()) throw new PathError(`Not a regular file: ${requested}`);
   return path.join(real, path.relative(existing, target));
 }
 
