@@ -6,10 +6,10 @@ import { compareRuns, exitCode, loadSide, markdownCompare, textCompare, writeCom
 import { loadConfig } from './config.ts';
 import { Journal } from './journal.ts';
 import { buildReport, dollars, textReport, writeDashboard } from './report.ts';
-import { abandon, forEachLimit, runBench, withTempRoot } from './runner.ts';
+import { abandon, runBench } from './runner.ts';
 import { detectSandbox } from './sandbox.ts';
 import { loadTasks, parseTaskFilter, PROJECT_ROOT } from './tasks.ts';
-import { validateTask } from './validate.ts';
+import { validateAll } from './validate.ts';
 
 const HELP = `patchbench: test AI coding models on real tasks with hidden tests
 
@@ -75,18 +75,9 @@ async function main(): Promise<void> {
     case 'list':
       for (const t of await loadTasks(taskFilter)) console.log(`${t.id.padEnd(16)} ${t.difficulty.padEnd(7)} ${t.category.padEnd(16)} ${t.title}`);
       return;
-    case 'validate': {
-      const tasks = await loadTasks(taskFilter);
-      let bad = 0;
-      await withTempRoot((root) => forEachLimit(tasks, 4, async (task) => {
-        const { problems } = await validateTask(task, root);
-        console.log(`${problems.length ? 'BAD ' : 'ok  '} ${task.id} (${task.visibleTests.length} visible, ${task.hiddenTests.length} hidden tests)`);
-        for (const p of problems) console.log(`       ${p}`);
-        if (problems.length) bad++;
-      }));
-      if (bad) process.exitCode = 1;
+    case 'validate':
+      if (await validateAll(taskFilter, undefined, console.log)) process.exitCode = 1;
       return;
-    }
     case 'run': {
       if (!values.config) throw new Error('run needs --config <file>');
       if (!detectSandbox()) throw new Error('No sandbox available. Use macOS, or install bubblewrap (bwrap) on Linux.');

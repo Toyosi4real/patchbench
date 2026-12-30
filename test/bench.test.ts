@@ -9,7 +9,8 @@ import { Journal } from '../src/journal.ts';
 import { buildReport } from '../src/report.ts';
 import { runBench } from '../src/runner.ts';
 import { detectSandbox } from '../src/sandbox.ts';
-import { loadTasks } from '../src/tasks.ts';
+import { loadTasks, TASKS_DIR } from '../src/tasks.ts';
+import { validateAll } from '../src/validate.ts';
 import { oversized } from '../src/workspace.ts';
 
 let dir: string;
@@ -121,4 +122,35 @@ test('continuing a run repeats only the trials that were not scored', { skip }, 
   await runBench('budget-stops', runDir, config, [task!], (line) => lines.push(line));
   assert.match(lines[0]!, /^1 trial to run, 1 already done/);
   assert.match(lines[1]!, /cut-short/);
+});
+
+/** A folder of tasks made from copies of a real one, each altered by `change`. */
+async function taskSet(name: string, changes: Record<string, (task: string) => Promise<void>>): Promise<string> {
+  const root = path.join(dir, name);
+  for (const [id, change] of Object.entries(changes)) {
+    await fs.cp(path.join(TASKS_DIR, 'money-split'), path.join(root, id), { recursive: true });
+    await change(path.join(root, id));
+  }
+  return root;
+}
+
+test('validate reports every task in order, including one that cannot be loaded', { skip }, async () => {
+  const root = await taskSet('tasks-mixed', {
+    'a-unreadable': (task) => fs.writeFile(path.join(task, 'task.json'), '{ "title": '),
+    'b-fair': async () => {},
+    'c-unsolved': (task) => fs.copyFile(path.join(task, 'workspace/src/allocate.mjs'), path.join(task, 'solution/src/allocate.mjs')),
+  });
+  const lines: string[] = [];
+  assert.equal(await validateAll(undefined, root, (line) => lines.push(line)), 2);
+  assert.match(lines[0]!, /^BAD {2}a-unreadable$/);
+  assert.match(lines[1]!, /task\.json is missing or not valid JSON/);
+  assert.equal(lines[2], 'ok   b-fair (2 visible, 7 hidden tests)');
+  assert.match(lines[3]!, /^BAD {2}c-unsolved \(2 visible, 7 hidden tests\)$/);
+  assert.match(lines[4]!, /solution fails "/);
+  assert.equal(lines.at(-1), '\n2 of 3 tasks have problems.');
+
+  lines.length = 0;
+  assert.equal(await validateAll(['b-fair'], root, (line) => lines.push(line)), 0);
+  assert.match(lines.at(-1)!, /The task is fair/);
+  await assert.rejects(validateAll(['nope'], root, () => {}), /Unknown task: nope\. Available tasks: a-unreadable, b-fair, c-unsolved/);
 });

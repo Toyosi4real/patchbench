@@ -1,5 +1,7 @@
 import path from 'node:path';
 import { grade } from './grader.ts';
+import { forEachLimit, withTempRoot } from './runner.ts';
+import { loadTask, taskDirs } from './tasks.ts';
 import type { Task } from './types.ts';
 import { snapshot } from './workspace.ts';
 
@@ -17,4 +19,37 @@ export async function validateTask(task: Task, tmpRoot: string): Promise<Validat
   if (!before.some((t) => t.suite === 'visible' && !t.passed)) problems.push('starting code passes every visible test, so the problem cannot be reproduced');
   if (before.filter((t) => t.suite === 'hidden').every((t) => t.passed)) problems.push('starting code already passes every hidden test');
   return { taskId: task.id, problems };
+}
+
+/**
+ * Checks every task and reports each one, in order. A task that cannot even be loaded is
+ * reported like any other problem, so one broken task never hides the state of the rest.
+ * Returns the number of tasks with problems.
+ */
+export async function validateAll(filter: string[] | undefined, root: string | undefined, log: (line: string) => void): Promise<number> {
+  const dirs = await taskDirs(filter, root);
+  const lines = new Map<string, string[]>();
+  let bad = 0;
+  await withTempRoot((tmpRoot) => forEachLimit(dirs, 4, async (dir) => {
+    const id = path.basename(dir);
+    let counts = '';
+    let problems: string[];
+    try {
+      const task = await loadTask(dir);
+      counts = ` (${task.visibleTests.length} visible, ${task.hiddenTests.length} hidden tests)`;
+      ({ problems } = await validateTask(task, tmpRoot));
+    } catch (error) {
+      problems = [error instanceof Error ? error.message : String(error)];
+    }
+    if (problems.length) bad++;
+    lines.set(dir, [`${problems.length ? 'BAD ' : 'ok  '} ${id}${counts}`, ...problems.map((p) => `       ${p}`)]);
+    // Printed as soon as every task before it is done, so the order never depends on timing.
+    for (const next of dirs) {
+      const ready = lines.get(next);
+      if (ready === undefined) break;
+      for (const line of ready.splice(0)) log(line);
+    }
+  }));
+  log(bad ? `\n${bad} of ${dirs.length} ${dirs.length === 1 ? 'task has' : 'tasks have'} problems.` : `\n${dirs.length === 1 ? 'The task is' : dirs.length === 2 ? 'Both tasks are' : `All ${dirs.length} tasks are`} fair: the solution passes every test and the starting code does not.`);
+  return bad;
 }
