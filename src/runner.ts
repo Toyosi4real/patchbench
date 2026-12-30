@@ -92,8 +92,13 @@ export async function runTrial(job: Job, config: BenchConfig, budget: Budget, ba
   let run: AgentRun;
   try {
     if (job.model.provider === 'claude-code') {
-      run = await runClaudeCode(job.model, `${SYSTEM_PROMPT}\n\n${job.task.prompt}`, ws, Math.max(0.01, budget.remaining), signal);
-      budget.add(run.costUsd);
+      // Trials running side by side share what is left; given all of it each, six could spend six times the limit.
+      const allowance = budget.hold(config.concurrency);
+      let cost: number | null = null;
+      try {
+        run = await runClaudeCode(job.model, `${SYSTEM_PROMPT}\n\n${job.task.prompt}`, ws, Math.max(0.01, allowance), signal);
+        cost = run.costUsd;
+      } finally { budget.settle(allowance, cost); }
     } else {
       const tools = new ToolBox({ writable: [ws, tmp], hidden: [tmpRoot, PROJECT_ROOT] }, config.commandTimeoutSec * 1000);
       run = await runAgent(converse(job.model, job.task, job.trial), tools, job.model, { maxSteps: config.maxSteps, signal, budget });

@@ -91,3 +91,13 @@ test('trials that could not run are counted and explained, then retried by the s
     assert.deepEqual([second.errors, second.results.map((r) => r.outcome)], [0, ['no_change']]);
   } finally { server.close(); }
 });
+
+test('Claude Code trials running side by side are given shares of the spending limit', { skip }, async () => {
+  const log = path.join(dir, 'budgets.log'), binary = path.join(dir, 'fake-claude');
+  await fs.writeFile(binary, `#!/bin/sh\ncat > /dev/null\necho "$*" >> ${JSON.stringify(log)}\nsleep 0.4\necho '{"is_error":false,"result":"done","num_turns":1,"total_cost_usd":0.25}'\n`, { mode: 0o755 });
+  const config = parseConfig({ maxCostUsd: 3, trials: 3, concurrency: 3, models: [{ id: 'cc', provider: 'claude-code', model: 'x', binary }] });
+  const { spent, results } = await runBench('shares', path.join(dir, 'shares'), config, await loadTasks(['money-split']), () => {});
+  assert.deepEqual([results.length, spent], [3, 0.75]);
+  const budgets = (await fs.readFile(log, 'utf8')).trim().split('\n').map((line) => Number(/--max-budget-usd (\S+)/.exec(line)![1]));
+  assert.deepEqual(budgets, [1, 1, 1]);
+});

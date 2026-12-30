@@ -109,6 +109,19 @@ async function serve(handler: (body: any, count: number, res: http.ServerRespons
   return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, bodies, close: () => server.close() };
 }
 
+test('agents that spend on their own share the remaining budget instead of each being given all of it', () => {
+  const budget = new Budget(7, 1);
+  const first = budget.hold(3), second = budget.hold(3), third = budget.hold(3);
+  assert.deepEqual([first, second, third], [2, 2, 2]);
+  budget.settle(first, 0.5);
+  // One slot is free again: it gets what the finished trial left unspent, and no more.
+  const fourth = budget.hold(3);
+  assert.equal(fourth, 1.5);
+  assert.ok(budget.spent + second + third + fourth <= budget.limit);
+  for (const held of [second, third, fourth]) budget.settle(held, null);
+  assert.deepEqual([budget.spent, budget.hold(1)], [1.5, 5.5]);
+});
+
 test('OpenAI-compatible client retries, parses tools and keeps history', async () => {
   const s = await serve((_b, n, res) => {
     if (n === 1) return void res.writeHead(503).end('busy');
