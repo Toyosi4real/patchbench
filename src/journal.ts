@@ -21,6 +21,23 @@ const fingerprint = (m: Manifest): string => {
   return JSON.stringify([m.version, settings, m.tasks.map((t) => [t.id, t.hash])]);
 };
 
+/** Names what differs between two manifests, so the reader need not compare them by hand. */
+function whatChanged(earlier: Manifest, now: Manifest): string {
+  const changed: string[] = [];
+  const names = (ids: string[]): string => (ids.length <= 4 ? ids.join(', ') : `${ids.slice(0, 4).join(', ')} and ${ids.length - 4} more`);
+  const before = new Map(earlier.tasks.map((t) => [t.id, t.hash])), after = new Map(now.tasks.map((t) => [t.id, t.hash]));
+  const added = [...after.keys()].filter((id) => !before.has(id)), removed = [...before.keys()].filter((id) => !after.has(id));
+  const edited = [...after].filter(([id, hash]) => before.has(id) && before.get(id) !== hash).map(([id]) => id);
+  if (added.length) changed.push(`tasks were added (${names(added)})`);
+  if (removed.length) changed.push(`tasks were left out (${names(removed)})`);
+  if (edited.length) changed.push(`task files were edited (${names(edited)})`);
+  const settings = (['maxSteps', 'trialTimeoutSec', 'commandTimeoutSec'] as const).filter((key) => earlier.config[key] !== now.config[key]);
+  for (const key of settings) changed.push(`${key} went from ${earlier.config[key]} to ${now.config[key]}`);
+  if (JSON.stringify(earlier.config.models) !== JSON.stringify(now.config.models)) changed.push('the models or their settings changed');
+  const text = changed.length ? changed.join('; ') : 'The settings changed';
+  return text[0]!.toUpperCase() + text.slice(1);
+}
+
 /** Written beside the file and moved into place, so an interruption never leaves half a file under the real name. */
 async function writeWhole(file: string, text: string): Promise<void> {
   await fs.writeFile(`${file}.tmp`, text);
@@ -62,7 +79,7 @@ export class Journal {
     const existing = await fs.readFile(file, 'utf8').catch(() => null);
     const earlier = existing === null ? null : parseManifest(file, existing);
     if (earlier && fingerprint(earlier) !== fingerprint(manifest)) {
-      throw new Error('Models, tasks or limits changed since this run started. Use a new --run name so results stay comparable.');
+      throw new Error(`${whatChanged(earlier, manifest)} since this run started. Use a new --run name so results stay comparable.`);
     }
     // Continuing a run keeps the date it started, which is the date its report shows.
     await writeWhole(file, JSON.stringify({ ...manifest, createdAt: earlier?.createdAt ?? manifest.createdAt }, null, 2));

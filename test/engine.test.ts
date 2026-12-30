@@ -296,7 +296,10 @@ test('journal survives a crash mid-write, keeps its start date and refuses chang
   await journal.open(manifest({ createdAt: 'later', config: more }));
   const kept = await journal.manifest();
   assert.deepEqual([kept.createdAt, kept.config.trials, kept.config.maxCostUsd], ['first', 5, 2]);
-  await assert.rejects(journal.open(manifest({ tasks: [{ id: 't1', title: 'T', category: '', difficulty: 'hard', hash: 'changed' }] })), /changed since/);
+  await assert.rejects(journal.open(manifest({ tasks: [{ id: 't1', title: 'T', category: '', difficulty: 'hard', hash: 'changed' }] })), /^Error: Task files were edited \(t1\) since this run started\. Use a new --run name/);
+  // The error names what differs, such as a --tasks filter that was not used the first time.
+  await assert.rejects(journal.open(manifest({ tasks: [], config: { ...more, maxSteps: 10 } })), /Tasks were left out \(t1\); maxSteps went from 40 to 10 since/);
+  await assert.rejects(journal.open(manifest({ config: parseConfig({ maxCostUsd: 1, models: [{ ...spec, id: 'b' }] }) })), /The models or their settings changed since/);
 });
 
 test('a manifest or trace cut short by an interruption is handled, and none is left half-written', async () => {
