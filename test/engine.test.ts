@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
@@ -396,6 +397,23 @@ test('--tasks ignores spaces and empty entries', () => {
   assert.equal(parseTaskFilter(undefined), undefined);
   assert.deepEqual(parseTaskFilter('money-split, csv-stream,'), ['money-split', 'csv-stream']);
   assert.throws(() => parseTaskFilter(' , '), /at least one/);
+});
+
+test('an option or value a command does not use is refused, with what to write instead', () => {
+  const cli = (...args: string[]) => spawnSync(process.execPath, [path.join(PROJECT_ROOT, 'src/cli.ts'), ...args], { encoding: 'utf8' });
+  for (const [args, code, message] of [
+    [['report', '--run', 'x', '--tasks', 'money-split'], 1, /^report does not take --tasks\. It takes --run, --markdown, --json\.$/m],
+    [['report', 'controls'], 1, /To choose a run, use --run controls/],
+    [['validate', 'money-split', 'csv-stream'], 1, /^validate does not take "money-split csv-stream"\. To choose tasks, use --tasks money-split,csv-stream\.$/m],
+    [['compare', 'a', 'b', '--config', 'x'], 2, /^compare does not take --config/],
+    [['constructor'], 1, /^Unknown command: constructor/],
+  ] as [string[], number, RegExp][]) {
+    const { status, stderr } = cli(...args);
+    assert.equal(status, code, args.join(' '));
+    assert.match(stderr, message);
+  }
+  const listed = cli('list', '--tasks', 'money-split');
+  assert.deepEqual([listed.status, listed.stdout.trim().split('\n').length], [0, 1]);
 });
 
 test('an unknown task name is reported with the names that exist', async () => {

@@ -18,6 +18,7 @@ const HELP = `patchbench: test AI coding models on real tasks with hidden tests
       --repeat <n>         Grade each solution n times, to catch a test that only sometimes passes
       --fresh              Grade the starting code again instead of using the grade saved last time
   list                     List the tasks
+      --tasks <a,b>        Only these tasks
   run --config <file>      Run the bench, or continue a run that stopped
       --run <name>         Name of the run (default: the config file's name)
       --tasks <a,b>        Only these tasks
@@ -68,6 +69,28 @@ const OPTIONS = {
   'require-evidence': { type: 'boolean' }, markdown: { type: 'string' }, json: { type: 'string' }, html: { type: 'string' },
 } as const;
 
+/** What each command acts on. Anything else on the line is refused: `report --tasks a` would otherwise report every task without a word. */
+const COMMANDS: Record<string, { options: (keyof typeof OPTIONS)[]; values?: number }> = {
+  list: { options: ['tasks'] },
+  validate: { options: ['tasks', 'repeat', 'fresh'] },
+  run: { options: ['config', 'run', 'tasks', 'markdown', 'json'] },
+  report: { options: ['run', 'markdown', 'json'] },
+  // compare checks its own two values, since a mistake there has its own exit code.
+  compare: { options: ['baseline-model', 'candidate-model', 'alpha', 'max-drop', 'clear-within', 'require-evidence', 'markdown', 'json', 'html'], values: Infinity },
+};
+
+function checkUsage(command: string, extra: string[], given: string[]): void {
+  const known = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : undefined;
+  if (!known) throw new Error(`Unknown command: ${command}\n\n${HELP}`);
+  const flags = (names: string[]): string => names.map((name) => `--${name}`).join(', ');
+  const strange = given.filter((name) => !(known.options as string[]).includes(name));
+  if (strange.length) throw new Error(`${command} does not take ${flags(strange)}. It takes ${flags(known.options)}.`);
+  if (extra.length > (known.values ?? 0)) {
+    const hint = known.options.includes('tasks') ? ` To choose tasks, use --tasks ${extra.join(',')}.` : command === 'report' ? ` To choose a run, use --run ${extra[0]}.` : '';
+    throw new Error(`${command} does not take "${extra.join(' ')}".${hint}`);
+  }
+}
+
 /** The command, read leniently, so that it is known even when the rest of the line is rejected. */
 const commandName = (): string | undefined => parseArgs({ allowPositionals: true, strict: false, options: OPTIONS }).positionals[0];
 
@@ -75,6 +98,7 @@ async function main(): Promise<void> {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: OPTIONS });
   const command = positionals[0];
   if (values.help || !command) return void console.log(HELP);
+  checkUsage(command, positionals.slice(1), Object.keys(values));
   const taskFilter = parseTaskFilter(values.tasks);
 
   // Ctrl-C would otherwise leave commands and agents running, some of them spending money.
@@ -134,8 +158,6 @@ async function main(): Promise<void> {
       process.exitCode = exitCode(result, values['require-evidence']);
       return;
     }
-    default:
-      throw new Error(`Unknown command: ${command}\n\n${HELP}`);
   }
 }
 
