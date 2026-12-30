@@ -184,7 +184,7 @@ test('an interrupted bench stops its commands and removes its folders', { skip }
 
   const tmp = path.join(root, 'interrupt');
   await fs.mkdir(tmp);
-  const cli = spawn(process.execPath, [path.join(PROJECT_ROOT, 'src/cli.ts'), 'validate'], { env: { ...process.env, TMPDIR: tmp }, stdio: ['ignore', 'ignore', 'pipe'] });
+  const cli = spawn(process.execPath, [path.join(PROJECT_ROOT, 'src/cli.ts'), 'validate', '--repeat', '9'], { env: { ...process.env, TMPDIR: tmp }, stdio: ['ignore', 'ignore', 'pipe'] });
   let stderr = '';
   cli.stderr.on('data', (d: Buffer) => { stderr += d; });
   for (let i = 0; i < 100 && (await fs.readdir(tmp)).length === 0; i++) await sleep(50);

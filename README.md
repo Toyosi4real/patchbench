@@ -167,7 +167,7 @@ A misspelled setting is an error, not a silent default, and so is a setting the 
 
 ## Add a task
 
-Create `tasks/<name>/` with `task.json`, `prompt.md`, `workspace/`, `hidden/hidden.test.mjs` and `solution/`, then run `npm run validate`, or `npm run validate -- --tasks <name> --repeat 20` to grade the solution twenty times and catch a test that only sometimes passes. It rejects a task whose solution fails, whose starting code already passes, or whose `solution/` holds a file the grader would never use, and it reports on every task even when one cannot be loaded.
+Create `tasks/<name>/` with `task.json`, `prompt.md`, `workspace/`, `hidden/hidden.test.mjs` and `solution/`, then run `npm run validate`, or `npm run validate -- --tasks <name> --repeat 20` to grade the solution twenty times and catch a test that only sometimes passes. It rejects a task whose solution fails, whose starting code already passes, or whose `solution/` holds a file the grader would never use, and it reports on every task even when one cannot be loaded. The first check takes over a minute, because some starting code loops forever; its grade is then kept until the task, the grading code or Node changes. `--fresh` grades it again.
 
 - `task.json` holds a `title`, a `category` and a `difficulty` of `medium`, `hard` or `expert`.
 - `workspace/` is the starting code, with its visible tests in `test/visible.test.mjs`. `solution/` holds only the files that differ from it.
@@ -181,6 +181,7 @@ Create `tasks/<name>/` with `task.json`, `prompt.md`, `workspace/`, `hidden/hidd
 | `src/agent.ts` | the loop between a model and its tools |
 | `src/sandbox.ts` | isolates commands |
 | `src/grader.ts` | runs hidden tests and classifies the outcome |
+| `src/baseline.ts` | grades the starting code, and keeps that grade between runs |
 | `src/providers/` | one adapter per kind of model |
 | `src/stats.ts` | intervals, paired comparison and the exact tests |
 | `src/compare.ts`, `assets/compare.html` | the regression gate and its page |

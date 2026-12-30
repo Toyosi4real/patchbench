@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { gradeStart } from './baseline.ts';
 import { grade, isProtected } from './grader.ts';
 import { forEachLimit } from './limit.ts';
 import { withTempRoot } from './runner.ts';
@@ -9,7 +10,7 @@ import { snapshot } from './workspace.ts';
 export interface Validation { taskId: string; problems: string[] }
 
 /** A task is fair only if its own solution passes everything and the starting code does not. */
-export async function validateTask(task: Task, tmpRoot: string, repeat = 1, gradeWith = grade): Promise<Validation> {
+export async function validateTask(task: Task, tmpRoot: string, repeat = 1, fresh = false, gradeWith?: typeof grade): Promise<Validation> {
   const problems: string[] = [];
   const start = await snapshot(path.join(task.dir, 'workspace'));
   const solution = await snapshot(path.join(task.dir, 'solution'));
@@ -19,11 +20,12 @@ export async function validateTask(task: Task, tmpRoot: string, repeat = 1, grad
     if (isProtected(file)) problems.push(`solution/${file} is never used: tests and package.json always come from workspace/ and hidden/`);
     else if (start.get(file) === content) problems.push(`solution/${file} is the same as the starting code, so it is not part of the fix`);
   }
-  const before = await gradeWith(task, start, tmpRoot, tmpRoot);
+  // A stand-in grader is asked directly: its answers must never be saved as real ones.
+  const before = gradeWith ? await gradeWith(task, start, tmpRoot, tmpRoot) : await gradeStart(task, tmpRoot, { fresh });
   // A test that fails once in a while would be held against a model that did nothing wrong, so the solution can be graded several times.
   const failures = new Map<string, { runs: number; error: string }>();
   for (let run = 0; run < repeat; run++) {
-    for (const t of await gradeWith(task, new Map([...start, ...solution]), tmpRoot, tmpRoot)) {
+    for (const t of await (gradeWith ?? grade)(task, new Map([...start, ...solution]), tmpRoot, tmpRoot)) {
       if (!t.passed) failures.set(t.name, { runs: (failures.get(t.name)?.runs ?? 0) + 1, error: failures.get(t.name)?.error ?? t.error ?? '' });
     }
   }
@@ -41,7 +43,7 @@ export async function validateTask(task: Task, tmpRoot: string, repeat = 1, grad
  * reported like any other problem, so one broken task never hides the state of the rest.
  * Returns the number of tasks with problems.
  */
-export async function validateAll(filter: string[] | undefined, root: string | undefined, log: (line: string) => void, repeat = 1): Promise<number> {
+export async function validateAll(filter: string[] | undefined, root: string | undefined, log: (line: string) => void, repeat = 1, fresh = false): Promise<number> {
   const dirs = await taskDirs(filter, root);
   const lines = new Map<string, string[]>();
   let bad = 0;
@@ -52,7 +54,7 @@ export async function validateAll(filter: string[] | undefined, root: string | u
     try {
       const task = await loadTask(dir);
       counts = ` (${task.visibleTests.length} visible, ${task.hiddenTests.length} hidden tests)`;
-      ({ problems } = await validateTask(task, tmpRoot, repeat));
+      ({ problems } = await validateTask(task, tmpRoot, repeat, fresh));
     } catch (error) {
       problems = [error instanceof Error ? error.message : String(error)];
     }

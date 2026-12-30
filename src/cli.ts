@@ -16,6 +16,7 @@ const HELP = `patchbench: test AI coding models on real tasks with hidden tests
   validate                 Check that every task is fair and solvable
       --tasks <a,b>        Only these tasks
       --repeat <n>         Grade each solution n times, to catch a test that only sometimes passes
+      --fresh              Grade the starting code again instead of using the grade saved last time
   list                     List the tasks
   run --config <file>      Run the bench, or continue a run that stopped
       --run <name>         Name of the run (default: the config file's name)
@@ -62,7 +63,7 @@ async function save(file: string | undefined, label: string, text: string): Prom
 }
 
 const OPTIONS = {
-  config: { type: 'string' }, run: { type: 'string' }, tasks: { type: 'string' }, repeat: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+  config: { type: 'string' }, run: { type: 'string' }, tasks: { type: 'string' }, repeat: { type: 'string' }, fresh: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
   'baseline-model': { type: 'string' }, 'candidate-model': { type: 'string' }, alpha: { type: 'string' }, 'max-drop': { type: 'string' }, 'clear-within': { type: 'string' },
   'require-evidence': { type: 'boolean' }, markdown: { type: 'string' }, json: { type: 'string' }, html: { type: 'string' },
 } as const;
@@ -91,7 +92,7 @@ async function main(): Promise<void> {
       return;
     case 'validate':
       if (values.repeat !== undefined && !/^[1-9]\d?$/.test(values.repeat)) throw new Error(`--repeat needs a whole number from 1 to 99, not "${values.repeat}"`);
-      if (await validateAll(taskFilter, undefined, console.log, Number(values.repeat ?? 1))) process.exitCode = 1;
+      if (await validateAll(taskFilter, undefined, console.log, Number(values.repeat ?? 1), values.fresh)) process.exitCode = 1;
       return;
     case 'run': {
       if (!values.config) throw new Error('run needs --config <file>');

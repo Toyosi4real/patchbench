@@ -4,13 +4,14 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { gradeStart } from '../src/baseline.ts';
 import { parseConfig } from '../src/config.ts';
 import { Journal } from '../src/journal.ts';
 import { buildReport } from '../src/report.ts';
 import { runBench } from '../src/runner.ts';
 import { detectSandbox } from '../src/sandbox.ts';
 import { loadTasks, TASKS_DIR } from '../src/tasks.ts';
-import type { TestOutcome } from '../src/types.ts';
+import type { Task, TestOutcome } from '../src/types.ts';
 import { validateAll, validateTask } from '../src/validate.ts';
 import { oversized } from '../src/workspace.ts';
 
@@ -187,7 +188,31 @@ test('validate --repeat exposes a test that only sometimes passes', async () => 
     ];
   };
   const startLength = (await fs.readFile(path.join(task!.dir, 'workspace/src/allocate.mjs'), 'utf8')).length;
-  assert.deepEqual((await validateTask(task!, dir, 1, grader)).problems, []);
+  assert.deepEqual((await validateTask(task!, dir, 1, false, grader)).problems, []);
   runs = 0;
-  assert.deepEqual((await validateTask(task!, dir, 5, grader)).problems, [`solution fails "${task!.hiddenTests[0]}" in 2 of 5 runs, so the test is unreliable: took too long`]);
+  assert.deepEqual((await validateTask(task!, dir, 5, false, grader)).problems, [`solution fails "${task!.hiddenTests[0]}" in 2 of 5 runs, so the test is unreliable: took too long`]);
+});
+
+test('the grade of the starting code is kept until the task changes, and a damaged copy is not trusted', async () => {
+  const root = await taskSet('tasks-cached', { sample: async () => {} });
+  const cache = path.join(dir, 'cache');
+  let graded = 0;
+  const gradeWith = async (task: Task): Promise<TestOutcome[]> => {
+    graded++;
+    return [...task.visibleTests.map((name): TestOutcome => ({ name, suite: 'visible', passed: true })), ...task.hiddenTests.map((name): TestOutcome => ({ name, suite: 'hidden', passed: false, error: 'wrong' }))];
+  };
+  const start = async (fresh = false) => gradeStart((await loadTasks(undefined, root))[0]!, dir, { fresh, cache, gradeWith });
+  const first = await start();
+  assert.deepEqual([await start(), graded], [first, 1]);
+  await start(true);
+  assert.equal(graded, 2);
+  const [file] = await fs.readdir(cache);
+  for (const damage of ['[{"name"', '[]', '{}']) {
+    await fs.writeFile(path.join(cache, file!), damage);
+    assert.deepEqual(await start(), first);
+  }
+  assert.equal(graded, 5);
+  await fs.appendFile(path.join(root, 'sample/workspace/src/allocate.mjs'), '// edited\n');
+  await start();
+  assert.deepEqual([graded, (await fs.readdir(cache)).length], [6, 2]);
 });
