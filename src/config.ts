@@ -6,6 +6,7 @@ const SCRIPTS = ['oracle', 'null', 'cheater', 'flaky'];
 const DEFAULTS = { trials: 3, concurrency: 2, maxSteps: 40, trialTimeoutSec: 900, commandTimeoutSec: 60 };
 
 const MODEL_KEYS = ['id', 'provider', 'model', 'effort', 'pricing', 'baseUrl', 'apiKeyEnv', 'extraBody', 'binary'];
+const PRICE_KEYS = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 /** A misspelled setting would otherwise be ignored and its default used without a word. */
 const unknownKeys = (value: object, known: string[]): string[] => Object.keys(value).filter((key) => !known.includes(key));
@@ -39,14 +40,21 @@ export function parseConfig(raw: unknown): BenchConfig {
     if ((m.provider === 'anthropic' || m.provider === 'openai-compatible') && !m.pricing) {
       problems.push(`${m.id}: pricing is required, or the spending limit cannot work (use zeros for a local model)`);
     }
-    for (const card of m.pricing ? [m.pricing, ...(m.pricing.long ? [m.pricing.long] : [])] : []) {
-      for (const key of ['input', 'output', 'cacheRead', 'cacheWrite'] as const) {
+    if (m.pricing !== undefined && !isRecord(m.pricing)) { problems.push(`${m.id}: pricing must be an object with input and output prices`); continue; }
+    const long = m.pricing?.long;
+    if (long !== undefined && !isRecord(long)) problems.push(`${m.id}: pricing long must be an object with above, input and output`);
+    const cards: [string, Record<string, unknown>, string[]][] = m.pricing ? [['pricing', m.pricing as never, [...PRICE_KEYS, 'long']], ...(isRecord(long) ? [['pricing long', long as never, [...PRICE_KEYS, 'above']] as [string, Record<string, unknown>, string[]]] : [])] : [];
+    for (const [name, card, known] of cards) {
+      // A misspelled price would otherwise be charged at the input rate, or not at all.
+      for (const key of unknownKeys(card, known)) problems.push(`${m.id}: unknown ${name} setting "${key}"`);
+      for (const key of PRICE_KEYS) {
         const price = card[key];
         const optional = key === 'cacheRead' || key === 'cacheWrite';
         if (price === undefined && optional) continue;
-        if (typeof price !== 'number' || !(price >= 0)) problems.push(`${m.id}: pricing ${key} must be a number, zero or more`);
+        if (typeof price !== 'number' || !(price >= 0)) problems.push(`${m.id}: ${name} ${key} must be a number, zero or more`);
       }
     }
+    if (isRecord(long) && (typeof long!.above !== 'number' || !(long!.above > 0))) problems.push(`${m.id}: pricing long above must be a positive number of tokens, or the long-prompt prices are never used`);
   }
   if (problems.length) throw new Error(`Invalid config:\n  - ${problems.join('\n  - ')}`);
   return config;

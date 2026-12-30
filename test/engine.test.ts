@@ -284,13 +284,18 @@ test('config rejects unsafe or ambiguous settings', () => {
   assert.throws(parse({ trials: 0 }), /trials/);
   assert.throws(parse({ models: [{ ...spec, pricing: { input: 1, output: -10 } }] }), /pricing output/);
   assert.throws(parse({ models: [{ ...spec, pricing: { input: '1', output: 10 } }] }), /pricing input/);
-  assert.throws(parse({ models: [{ ...spec, pricing: { ...pricing, long: { above: 100, input: 5, output: 50, cacheRead: -1 } } }] }), /pricing cacheRead/);
+  assert.throws(parse({ models: [{ ...spec, pricing: { ...pricing, long: { above: 100, input: 5, output: 50, cacheRead: -1 } } }] }), /pricing long cacheRead/);
   assert.doesNotThrow(parse({ models: [{ ...spec, pricing: { input: 0, output: 0 } }] }));
   assert.throws(parse({ models: [null] }), /models\[0\] must be an object/);
   assert.throws(parse({ trial: 5 }), /unknown setting "trial"/);
   assert.throws(parse({ models: [{ ...spec, baseURL: 'http://localhost' }] }), /m: unknown setting "baseURL"/);
   assert.throws(parse({ models: [{ ...spec, effort: 'extreme' }] }), /m: effort must be one of low, medium, high, xhigh, max/);
   assert.throws(parse({ models: 'm' }), /models must be a non-empty list/);
+  assert.throws(parse({ models: [{ ...spec, pricing: { input: 1, output: 2, cacheread: 0.1 } }] }), /m: unknown pricing setting "cacheread"/);
+  assert.throws(parse({ models: [{ ...spec, pricing: { input: 1, output: 2, long: { over: 1000, input: 2, output: 4 } } }] }), /m: unknown pricing long setting "over"[^]*m: pricing long above must be a positive number/);
+  assert.throws(parse({ models: [{ ...spec, pricing: { input: 1, output: 2, long: { above: 1000, input: 2 } } }] }), /m: pricing long output must be a number/);
+  assert.throws(parse({ models: [{ ...spec, pricing: 3 }] }), /m: pricing must be an object/);
+  assert.doesNotThrow(parse({ models: [{ ...spec, pricing: { input: 1, output: 2, cacheRead: 0.1, long: { above: 1000, input: 2, output: 4, cacheWrite: 3 } } }] }));
   for (const raw of [null, [], 'text']) assert.throws(() => parseConfig(raw), /must be a JSON object/);
 });
 
