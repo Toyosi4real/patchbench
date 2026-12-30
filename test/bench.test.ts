@@ -10,7 +10,8 @@ import { buildReport } from '../src/report.ts';
 import { runBench } from '../src/runner.ts';
 import { detectSandbox } from '../src/sandbox.ts';
 import { loadTasks, TASKS_DIR } from '../src/tasks.ts';
-import { validateAll } from '../src/validate.ts';
+import type { TestOutcome } from '../src/types.ts';
+import { validateAll, validateTask } from '../src/validate.ts';
 import { oversized } from '../src/workspace.ts';
 
 let dir: string;
@@ -171,4 +172,22 @@ test('validate catches a solution folder the grader would not use as written', {
   assert.match(text, /BAD {2}no-prompt\n .*prompt\.md is missing or empty/);
   assert.match(text, /BAD {2}no-solution .*\n +solution\/ holds no files/);
   assert.match(text, /BAD {2}unchanged-file .*\n +solution\/src\/notes\.mjs is the same as the starting code/);
+});
+
+test('validate --repeat exposes a test that only sometimes passes', async () => {
+  const [task] = await loadTasks(['money-split']);
+  let runs = 0;
+  // Stands in for the grader: the starting code fails as it should, and one hidden test fails on every second run of the solution.
+  const grader = async (_task: unknown, produced: Map<string, string>): Promise<TestOutcome[]> => {
+    const solved = produced.get('src/allocate.mjs')!.length !== startLength;
+    if (solved) runs++;
+    return [
+      ...task!.visibleTests.map((name, i): TestOutcome => ({ name, suite: 'visible', passed: solved || i === 0 })),
+      ...task!.hiddenTests.map((name, i): TestOutcome => ({ name, suite: 'hidden', passed: solved && !(i === 0 && runs % 2 === 0), error: 'took too long' })),
+    ];
+  };
+  const startLength = (await fs.readFile(path.join(task!.dir, 'workspace/src/allocate.mjs'), 'utf8')).length;
+  assert.deepEqual((await validateTask(task!, dir, 1, grader)).problems, []);
+  runs = 0;
+  assert.deepEqual((await validateTask(task!, dir, 5, grader)).problems, [`solution fails "${task!.hiddenTests[0]}" in 2 of 5 runs, so the test is unreliable: took too long`]);
 });

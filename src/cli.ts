@@ -14,6 +14,8 @@ import { validateAll } from './validate.ts';
 const HELP = `patchbench: test AI coding models on real tasks with hidden tests
 
   validate                 Check that every task is fair and solvable
+      --tasks <a,b>        Only these tasks
+      --repeat <n>         Grade each solution n times, to catch a test that only sometimes passes
   list                     List the tasks
   run --config <file>      Run the bench, or continue a run that stopped
       --run <name>         Name of the run (default: the config file's name)
@@ -48,7 +50,7 @@ async function report(name: string): Promise<void> {
 }
 
 const OPTIONS = {
-  config: { type: 'string' }, run: { type: 'string' }, tasks: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+  config: { type: 'string' }, run: { type: 'string' }, tasks: { type: 'string' }, repeat: { type: 'string' }, help: { type: 'boolean', short: 'h' },
   'baseline-model': { type: 'string' }, 'candidate-model': { type: 'string' }, alpha: { type: 'string' }, 'max-drop': { type: 'string' }, 'clear-within': { type: 'string' },
   'require-evidence': { type: 'boolean' }, markdown: { type: 'string' }, json: { type: 'string' }, html: { type: 'string' },
 } as const;
@@ -76,7 +78,8 @@ async function main(): Promise<void> {
       for (const t of await loadTasks(taskFilter)) console.log(`${t.id.padEnd(16)} ${t.difficulty.padEnd(7)} ${t.category.padEnd(16)} ${t.title}`);
       return;
     case 'validate':
-      if (await validateAll(taskFilter, undefined, console.log)) process.exitCode = 1;
+      if (values.repeat !== undefined && !/^[1-9]\d?$/.test(values.repeat)) throw new Error(`--repeat needs a whole number from 1 to 99, not "${values.repeat}"`);
+      if (await validateAll(taskFilter, undefined, console.log, Number(values.repeat ?? 1))) process.exitCode = 1;
       return;
     case 'run': {
       if (!values.config) throw new Error('run needs --config <file>');
