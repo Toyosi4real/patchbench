@@ -51,10 +51,15 @@ export function comparePaired(a: Map<string, number>, b: Map<string, number>, re
   const boots = Array.from({ length: resamples }, () => mean(diffs.map(() => diffs[Math.floor(random() * n)]!)));
   const extreme = (signed: number): boolean => Math.abs(signed) >= Math.abs(observed) - 1e-12;
   let pValue: number;
+  // A solve rate is a count over a few trials, so each difference is a fraction that can be recovered exactly.
+  const fractions = diffs.map((d) => { const den = Array.from({ length: 1000 }, (_, i) => i + 1).find((k) => Math.abs(d * k - Math.round(d * k)) < 1e-9); return den ? { num: Math.round(d * den), den } : null; });
   if (n <= 14) {
     let hits = 0;
     for (let mask = 0; mask < 2 ** n; mask++) if (extreme(mean(diffs.map((d, i) => ((mask >> i) & 1 ? -d : d))))) hits++;
     pValue = hits / 2 ** n;
+  } else if (fractions.every((f) => f !== null)) {
+    // Too many tasks to list every flip, so the same exact test is worked out one task at a time.
+    pValue = signFlipExact(fractions).twoSided;
   } else {
     let hits = 1;
     for (let i = 0; i < resamples; i++) if (extreme(mean(diffs.map((d) => (random() < 0.5 ? -d : d))))) hits++;

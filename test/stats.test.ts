@@ -45,6 +45,22 @@ test('the paired sign-flip test is exact and agrees with full enumeration', () =
   }
 });
 
+test('the report keeps an exact p-value past the number of tasks it can list flip by flip', () => {
+  // 17 tasks with mixed trial counts. Sixths are whole numbers here, so every flip can be counted without rounding.
+  const random = mulberry32(11);
+  const sixths = Array.from({ length: 17 }, () => [Math.floor(random() * 4) * 2, Math.floor(random() * 3) * 3] as const);
+  const a = new Map(sixths.map(([x], i) => [`t${i}`, x / 6])), b = new Map(sixths.map(([, y], i) => [`t${i}`, y / 6]));
+  const diffs = sixths.map(([x, y]) => x - y);
+  const observed = Math.abs(diffs.reduce((sum, d) => sum + d, 0));
+  let hits = 0;
+  for (let mask = 0; mask < 2 ** 17; mask++) if (Math.abs(diffs.reduce((sum, d, i) => sum + ((mask >> i) & 1 ? -d : d), 0)) >= observed) hits++;
+  const result = comparePaired(a, b)!;
+  assert.equal(result.tasks, 17);
+  near(result.pValue, hits / 2 ** 17, 1e-12);
+  // The same answer whatever the seed, which a sampled p-value would not give.
+  assert.equal(comparePaired(a, b, 5000, 99)!.pValue, result.pValue);
+});
+
 test('Clopper-Pearson intervals and the Holm correction match known values', () => {
   const seven = clopperPearson(7, 20);
   near(seven.low, 0.1539, 5e-5);
