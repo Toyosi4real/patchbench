@@ -33,12 +33,17 @@ const parseManifest = (file: string, text: string): Manifest => {
   }
 };
 
-/** One result per line. A line cut short by a crash is skipped. */
+/**
+ * One result per line. A line cut short by a crash is skipped, and so is one that parses
+ * but is not a trial: the tail of a cut line can be valid JSON by itself, such as `null` or `3`.
+ */
 export function parseResults(text: string): TrialResult[] {
   const results: TrialResult[] = [];
   for (const line of text.split('\n')) {
-    if (!line) continue;
-    try { results.push(JSON.parse(line) as TrialResult); } catch { /* a line cut short by a crash */ }
+    if (!line.trim()) continue;
+    let value: Partial<TrialResult> | null;
+    try { value = JSON.parse(line) as Partial<TrialResult> | null; } catch { continue; }
+    if (typeof value?.key === 'string' && typeof value.modelId === 'string' && typeof value.taskId === 'string' && Array.isArray(value.tests)) results.push(value as TrialResult);
   }
   return results;
 }

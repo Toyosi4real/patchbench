@@ -259,6 +259,8 @@ test('journal survives a crash mid-write, keeps its start date and refuses chang
   await journal.record({ result: result('a', 't1', 1, 'infra_error'), steps: [], changes: [] });
   await fs.appendFile(path.join(journal.dir, 'results.jsonl'), '{"key":"half');
   await journal.record({ result: result('a', 't1', 1, 'solved'), steps: [], changes: [] });
+  // Fragments that happen to be valid JSON are not trials either.
+  await fs.appendFile(path.join(journal.dir, 'results.jsonl'), '\nnull\n3\n{"key":"a__t1__9"}\n[]\n \n');
   assert.equal((await journal.attempts()).length, 2);
   assert.deepEqual((await journal.results()).map((r) => r.outcome), ['solved']);
   const more = parseConfig({ maxCostUsd: 2, trials: 5, models: [{ ...spec, id: 'a' }] });

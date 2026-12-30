@@ -109,7 +109,7 @@ const list = (items: string[], limit = 4): string => (items.length <= limit ? it
 async function loadSource(ref: string): Promise<Source> {
   const stat = await fs.stat(ref).catch(() => null);
   if (stat?.isFile()) {
-    const results = latestAttempts(parseResults(await fs.readFile(ref, 'utf8'))).filter((r) => typeof r?.modelId === 'string' && typeof r.taskId === 'string');
+    const results = latestAttempts(parseResults(await fs.readFile(ref, 'utf8')));
     if (!results.length) throw new Error(`${ref} holds no trial results.`);
     // The results file of a run folder still has its manifest beside it.
     const manifest = path.basename(ref) === 'results.jsonl' ? await new Journal(path.dirname(ref)).manifest().catch(() => null) : null;
@@ -271,7 +271,7 @@ function comparePair(baseline: Side, candidate: Side, baseId: string, candId: st
     const difference = rate(s.y) - rate(s.x);
     const failedIn = (results: TrialResult[]): Map<string, number> => {
       const counts = new Map<string, number>();
-      for (const r of results.filter(isScored)) for (const t of r.tests ?? []) if (!t.passed) counts.set(t.name, (counts.get(t.name) ?? 0) + 1);
+      for (const r of results.filter(isScored)) for (const t of r.tests) if (!t.passed) counts.set(t.name, (counts.get(t.name) ?? 0) + 1);
       return counts;
     };
     const was = failedIn(s.b.results);
