@@ -33,7 +33,20 @@ export function detectSandbox(): SandboxKind | null {
 
 const real = (p: string): string => (existsSync(p) ? realpathSync(p) : path.resolve(p));
 const nodeBinary = realpathSync(process.execPath);
-const nodePrefix = path.dirname(path.dirname(nodeBinary));
+
+/** Holds files that are nobody's business: every user's folders, other disks and the temporary folders. */
+const PRIVATE = [os.homedir(), '/Users', '/Volumes', os.tmpdir(), '/tmp', '/var/tmp'];
+
+/**
+ * What a command needs to read to start Node: normally the folder it is installed in.
+ * A lone binary in ~/bin would make that the home folder, and opening it would undo the sandbox,
+ * so when the folder holds anything that must stay hidden, only the binary itself is allowed.
+ */
+export function nodeAccess(binary: string, hidden: string[]): string {
+  const prefix = path.dirname(path.dirname(binary));
+  const holds = (dir: string): boolean => !path.relative(prefix, real(dir)).split(path.sep).includes('..');
+  return [...PRIVATE, ...hidden].some(holds) ? binary : prefix;
+}
 
 /** Seatbelt applies the last matching rule, so order matters: broad denials, then exceptions. */
 export function seatbeltProfile(spec: SandboxSpec): string {
@@ -51,10 +64,10 @@ export function seatbeltProfile(spec: SandboxSpec): string {
     '(deny file-write*)',
     // Temporary folders are hidden whole: they hold other runs' trials and whatever else the machine keeps there.
     // So are every user's files and the other disks, not only this user's home folder.
-    `(deny file-read* ${all([os.homedir(), '/Users', '/Volumes', os.tmpdir(), '/tmp', '/var/tmp', ...spec.hidden])})`,
+    `(deny file-read* ${all([...PRIVATE, ...spec.hidden])})`,
     // Path resolution needs to stat parent folders; this exposes no file contents.
     '(allow file-read-metadata)',
-    `(allow file-read* ${all([nodePrefix, ...(spec.readable ?? []), ...spec.writable])})`,
+    `(allow file-read* ${all([nodeAccess(nodeBinary, spec.hidden), ...(spec.readable ?? []), ...spec.writable])})`,
     `(allow file-write* ${all(spec.writable)} (literal "/dev/null"))`,
   ].join('\n');
 }
@@ -63,7 +76,8 @@ export function bubblewrapArgs(spec: SandboxSpec): string[] {
   const args = ['--unshare-all', '--die-with-parent', '--new-session', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp'];
   // An allowlist: anything not bound here, including the home folder, does not exist inside.
   for (const dir of ['/usr', '/bin', '/lib', '/lib64', '/etc/alternatives']) args.push('--ro-bind-try', dir, dir);
-  args.push('--ro-bind', nodePrefix, nodePrefix);
+  const node = nodeAccess(nodeBinary, spec.hidden);
+  args.push('--ro-bind', node, node);
   for (const dir of spec.readable ?? []) args.push('--ro-bind', real(dir), real(dir));
   for (const dir of spec.writable) args.push('--bind', real(dir), real(dir));
   return [...args, '--chdir', real(spec.writable[0]!)];

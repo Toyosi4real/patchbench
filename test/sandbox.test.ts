@@ -7,7 +7,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { grade } from '../src/grader.ts';
-import { bubblewrapArgs, detectSandbox, killLiveGroups, runSandboxed, type SandboxSpec } from '../src/sandbox.ts';
+import { bubblewrapArgs, detectSandbox, killLiveGroups, nodeAccess, runSandboxed, type SandboxSpec } from '../src/sandbox.ts';
 import { loadTasks, PROJECT_ROOT } from '../src/tasks.ts';
 import { ToolBox } from '../src/tools.ts';
 import { confine, removeTree, snapshot, unlock } from '../src/workspace.ts';
@@ -148,6 +148,16 @@ test('bubblewrap mounts only what is listed', () => {
   assert.ok(args.includes('--unshare-all'));
   assert.ok(!args.includes(os.homedir()));
   assert.ok(!args.includes(root));
+});
+
+test('a Node binary kept in a private folder does not open that folder to commands', () => {
+  const home = os.homedir();
+  assert.equal(nodeAccess(path.join(home, '.nvm/versions/node/v24.0.0/bin/node'), []), path.join(home, '.nvm/versions/node/v24.0.0'));
+  assert.equal(nodeAccess('/opt/homebrew/Cellar/node/26.0.0/bin/node', [root]), '/opt/homebrew/Cellar/node/26.0.0');
+  // The folder above bin would be the home folder, the folder of every user, the whole disk, or one the caller hides.
+  for (const binary of [path.join(home, 'bin/node'), path.join(home, 'node'), '/bin/node', path.join(root, 'bin/node')]) {
+    assert.equal(nodeAccess(binary, [path.join(root, 'other')]), binary);
+  }
 });
 
 test('grading survives a model that puts a file or folder where the tests belong', { skip }, async () => {
