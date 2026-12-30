@@ -58,6 +58,14 @@ test('cannot read temporary folders, where another run keeps its trials', { skip
   } finally { await fs.rm(other, { recursive: true, force: true }); }
 });
 
+test('cannot read shared folders or other disks', { skip: process.platform !== 'darwin' && 'macOS only' }, async () => {
+  for (const command of ['ls /Users/Shared', 'ls /Users', 'ls /Volumes']) {
+    const r = await sh(command);
+    assert.notEqual(r.code, 0, command);
+    assert.match(r.output, /not permitted/, command);
+  }
+});
+
 test('cannot write outside the workspace', { skip }, async () => {
   const target = path.join(root, 'other/new.txt');
   await sh(`echo x > ${JSON.stringify(target)}`);
