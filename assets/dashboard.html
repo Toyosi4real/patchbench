@@ -33,7 +33,7 @@ button, summary { font: inherit; color: inherit; cursor: pointer; } :focus-visib
 .rows { display: grid; gap: 22px; } .rows .name { display: flex; justify-content: space-between; gap: 16px; font-weight: 600; } .rows .name span:first-child { overflow-wrap: anywhere; } .rows .name span:last-child { font-variant-numeric: tabular-nums; }
 .track { position: relative; height: 34px; background: linear-gradient(var(--axis), var(--axis)) 0 50% / 100% 1px no-repeat; } .track .range { position: absolute; top: 12px; height: 10px; border-radius: 5px; background: var(--band); } .track .dot { position: absolute; top: 8px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: var(--series); border: 3px solid var(--page); box-shadow: 0 0 0 1px var(--series); } .track .zero { position: absolute; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; background: var(--ink); }
 .ticks { position: relative; height: 20px; margin-top: -12px; color: var(--soft); font-size: 13px; font-variant-numeric: tabular-nums; } .ticks span { position: absolute; transform: translateX(-50%); } .ticks span:first-child { transform: none; } .ticks span:last-child { transform: translateX(-100%); }
-.cost { height: 26px; margin-top: 6px; border-radius: 0 5px 5px 0; background: var(--series); min-width: 3px; }
+.cost { height: 26px; margin-top: 6px; border-radius: 0 5px 5px 0; background: var(--series); min-width: 3px; } .rows .none { height: 26px; margin-top: 6px; font-size: 14px; line-height: 26px; }
 .tint { background: var(--sunken); padding-block: 68px; } .tint .split { padding: 0; align-items: start; }
 .verdict { font-size: clamp(24px, 2.6vw, 34px); line-height: 1.15; margin-bottom: 14px; } .pair + .pair { margin-top: 40px; }
 .numbers { padding-block: 72px 80px; } table.plain { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; } .plain th { text-align: left; font-weight: 500; color: var(--soft); font-size: 14px; } .plain th, .plain td { padding: 13px 20px 13px 0; border-bottom: 1px solid var(--line); white-space: nowrap; } .plain td:first-child { font-weight: 600; } .plain tr:last-child td { border: 0; }
@@ -200,11 +200,14 @@ function render() {
   const ratio = priced.length > 1 ? priced.at(-1).costPerSolve / priced[0].costPerSolve : 0;
   $('cost-title').textContent = ratio >= 1.5 ? `${short(priced.at(-1).id)} costs ${ratio < 10 ? ratio.toFixed(1).replace('.0', '') : Math.round(ratio)} times as much per solve` : 'What does one solve cost?';
   const top = Math.max(...models.map((m) => m.costPerSolve ?? 0));
-  $('costs').replaceChildren(...models.map((m) => {
+  // A bar is drawn only for a cost that exists: an unknown cost is not a small one.
+  $('costs').replaceChildren(...(models.some((m) => m.costPerSolve !== null) ? models.map((m) => {
+    const name = el('div', { class: 'name' }, el('span', {}, short(m.id)), el('span', {}, usd(m.costPerSolve)));
+    if (m.costPerSolve === null) return el('div', {}, name, el('p', { class: 'soft none' }, m.costUsd === null ? 'No cost was reported' : `${usd(m.costUsd)} spent, nothing solved`));
     const bar = el('div', { class: 'cost' });
-    bar.style.width = `${top ? ((m.costPerSolve ?? 0) / top) * 100 : 0}%`;
-    return el('div', {}, el('div', { class: 'name' }, el('span', {}, short(m.id)), el('span', {}, usd(m.costPerSolve))), withTip(bar, `${usd(m.costUsd)} in total\n${many(m.solved, 'solve')}`));
-  }));
+    bar.style.width = `${top ? (m.costPerSolve / top) * 100 : 0}%`;
+    return el('div', {}, name, withTip(bar, `${usd(m.costUsd)} in total\n${many(m.solved, 'solve')}`));
+  }) : [el('p', { class: 'soft' }, models.every((m) => m.harness === 'control') ? 'Control subjects are scripts, so nothing was spent.' : 'None of these models reported a cost.')]));
 
   $('pairs').replaceChildren(el('h2', {}, 'Is the difference real?'), el('p', {}, 'Each pair is compared on the tasks both attempted, with an exact sign-flip test. With this few tasks, only large and consistent differences can be detected.'), ...(data.comparisons.length ? data.comparisons.map((c) => {
     const clear = c.pValue < 0.05;
