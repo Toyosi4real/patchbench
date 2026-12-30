@@ -44,6 +44,20 @@ test('cannot read other trials, task solutions or the home folder', { skip }, as
   assert.notEqual((await sh(`ls ${JSON.stringify(os.homedir())}`)).code, 0);
 });
 
+test('cannot read temporary folders, where another run keeps its trials', { skip }, async () => {
+  const other = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'patchbench-other-')));
+  try {
+    await fs.writeFile(path.join(other, 'hidden.test.mjs'), 'SECRET');
+    for (const command of [`cat ${JSON.stringify(path.join(other, 'hidden.test.mjs'))}`, `ls ${JSON.stringify(os.tmpdir())}`, 'ls /tmp', 'ls /var/tmp']) {
+      const r = await sh(command);
+      assert.notEqual(r.code, 0, command);
+      assert.match(r.output, /not permitted/, command);
+    }
+    // Its own temporary folder still works.
+    assert.equal((await sh('echo ok > "$TMPDIR/f" && cat "$TMPDIR/f"')).output.trim(), 'ok');
+  } finally { await fs.rm(other, { recursive: true, force: true }); }
+});
+
 test('cannot write outside the workspace', { skip }, async () => {
   const target = path.join(root, 'other/new.txt');
   await sh(`echo x > ${JSON.stringify(target)}`);

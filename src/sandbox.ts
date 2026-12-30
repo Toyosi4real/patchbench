@@ -8,7 +8,7 @@ export interface SandboxSpec {
   writable: string[];
   /** Extra directories it may read, overriding `hidden`. */
   readable?: string[];
-  /** Directories it must not read. The home folder is always hidden. */
+  /** Directories it must not read. The home folder and the temporary folders are always hidden. */
   hidden: string[];
 }
 
@@ -49,7 +49,8 @@ export function seatbeltProfile(spec: SandboxSpec): string {
     '(deny signal)',
     '(allow signal (target same-sandbox))',
     '(deny file-write*)',
-    `(deny file-read* ${all([os.homedir(), ...spec.hidden])})`,
+    // Temporary folders are hidden whole: they hold other runs' trials and whatever else the machine keeps there.
+    `(deny file-read* ${all([os.homedir(), os.tmpdir(), '/tmp', '/var/tmp', ...spec.hidden])})`,
     // Path resolution needs to stat parent folders; this exposes no file contents.
     '(allow file-read-metadata)',
     `(allow file-read* ${all([nodePrefix, ...(spec.readable ?? []), ...spec.writable])})`,

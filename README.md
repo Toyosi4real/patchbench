@@ -149,7 +149,7 @@ A misspelled setting is an error, not a silent default. A run can continue with 
 
 ## Design decisions
 
-- **Model-written code is treated as hostile.** Commands run under the operating system's sandbox: no network, no access to your home folder, other trials or the solutions, and none of your environment variables. The tests in `test/sandbox.test.ts` try to break each rule.
+- **Model-written code is treated as hostile.** Commands run under the operating system's sandbox: no network, no access to your home folder, the temporary folders, other trials or the solutions, and none of your environment variables. The tests in `test/sandbox.test.ts` try to break each rule.
 - **Silence is failure.** Expected test names are known in advance, so a test only counts if it reports a pass. Quitting early gains nothing.
 - **Provider failures are not model failures.** Trials that hit an outage or the spending limit are left out of the score and shown separately.
 - **Uncertainty is shown.** Three tries at one task are not three independent facts, so intervals and comparisons use the number of tasks. With twelve tasks they are wide.
