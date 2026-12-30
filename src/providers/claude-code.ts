@@ -34,8 +34,9 @@ export async function runClaudeCode(
     let err = '';
     const kill = (): void => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } };
     if (signal.aborted) kill(); else signal.addEventListener('abort', kill, { once: true });
-    child.stdout.on('data', (d: Buffer) => { out += d; });
-    child.stderr.on('data', (d: Buffer) => { err += d; });
+    // Decoded as a stream, since a character can be split between two chunks.
+    child.stdout.setEncoding('utf8').on('data', (d: string) => { out += d; });
+    child.stderr.setEncoding('utf8').on('data', (d: string) => { err += d; });
     child.stdin.on('error', () => { /* the process ended before reading the prompt */ });
     child.on('error', (error) => resolve({ stdout: out, stderr: error.message, code: null }));
     child.on('close', (exit) => { signal.removeEventListener('abort', kill); resolve({ stdout: out, stderr: err, code: exit }); });

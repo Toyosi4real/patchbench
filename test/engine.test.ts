@@ -234,6 +234,9 @@ test('Claude Code runner reads the CLI result and its failures', async () => {
   const run = await runClaudeCode(ok, 'the prompt', dir, 1, signal);
   assert.deepEqual([run.stop, run.stepCount, run.costUsd, run.servedModels], ['finished', 4, 0.5, ['m-1']]);
   assert.equal(await fs.readFile(path.join(dir, 'got.txt'), 'utf8'), 'the prompt');
+  // A pipe can deliver one character in two pieces: here the two bytes of an e with an accent.
+  const split = await fake('split', `printf '{"is_error":false,"result":"caf\\303'; sleep 0.2; printf '\\251","num_turns":1}'`);
+  assert.equal((await runClaudeCode(split, 'p', dir, 1, signal)).steps[0]!.text, 'caf\u00e9');
   assert.equal((await runClaudeCode(await fake('bad', 'echo nope >&2; exit 1'), 'p', dir, 1, signal)).stop, 'infra_error');
   assert.equal((await runClaudeCode({ ...ok, binary: '/does/not/exist' }, 'p', dir, 1, signal)).stop, 'infra_error');
   assert.equal((await runClaudeCode(await fake('slow', 'sleep 20'), 'p', dir, 1, AbortSignal.timeout(200))).stop, 'timeout');
