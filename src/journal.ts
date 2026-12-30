@@ -15,10 +15,15 @@ export interface Manifest {
 
 export interface Trace { result: TrialResult; steps: TraceStep[]; changes: FileChange[] }
 
+/** The same text for the same settings, whatever order their names were written in. */
+const canonical = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) =>
+  (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+const modelsOf = (m: Manifest): BenchConfig['models'] => m.config.models.toSorted((a, b) => (a.id < b.id ? -1 : 1));
+
 /** What must match for old and new results to be comparable. */
 const fingerprint = (m: Manifest): string => {
   const { concurrency: _c, trials: _t, maxCostUsd: _b, ...settings } = m.config;
-  return JSON.stringify([m.version, settings, m.tasks.map((t) => [t.id, t.hash])]);
+  return canonical([m.version, { ...settings, models: modelsOf(m) }, m.tasks.map((t) => [t.id, t.hash])]);
 };
 
 /** Names what differs between two manifests, so the reader need not compare them by hand. */
@@ -33,7 +38,7 @@ function whatChanged(earlier: Manifest, now: Manifest): string {
   if (edited.length) changed.push(`task files were edited (${names(edited)})`);
   const settings = (['maxSteps', 'trialTimeoutSec', 'commandTimeoutSec'] as const).filter((key) => earlier.config[key] !== now.config[key]);
   for (const key of settings) changed.push(`${key} went from ${earlier.config[key]} to ${now.config[key]}`);
-  if (JSON.stringify(earlier.config.models) !== JSON.stringify(now.config.models)) changed.push('the models or their settings changed');
+  if (canonical(modelsOf(earlier)) !== canonical(modelsOf(now))) changed.push('the models or their settings changed');
   const text = changed.length ? changed.join('; ') : 'The settings changed';
   return text[0]!.toUpperCase() + text.slice(1);
 }

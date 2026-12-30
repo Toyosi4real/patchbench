@@ -348,6 +348,14 @@ test('journal survives a crash mid-write, keeps its start date and refuses chang
   await assert.rejects(journal.open(manifest({ config: parseConfig({ maxCostUsd: 1, models: [{ ...spec, id: 'b' }] }) })), /The models or their settings changed since/);
 });
 
+test('tidying a config file does not stop a run from being continued', async () => {
+  const journal = new Journal(path.join(dir, 'tidied'));
+  const open = (models: object[]) => journal.open(manifest({ config: parseConfig({ maxCostUsd: 1, models }) }));
+  await open([{ id: 'a', provider: 'anthropic', model: 'm', pricing: { input: 1, output: 10 } }, { ...spec, id: 'b' }]);
+  await open([{ ...spec, id: 'b' }, { pricing: { output: 10, input: 1 }, model: 'm', provider: 'anthropic', id: 'a' }]);
+  await assert.rejects(open([{ ...spec, id: 'b' }, { pricing: { output: 11, input: 1 }, model: 'm', provider: 'anthropic', id: 'a' }]), /The models or their settings changed since/);
+});
+
 test('a manifest or trace cut short by an interruption is handled, and none is left half-written', async () => {
   const journal = new Journal(path.join(dir, 'cut-short'));
   await journal.open(manifest());
