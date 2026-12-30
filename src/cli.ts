@@ -101,8 +101,8 @@ async function main(): Promise<void> {
   checkUsage(command, positionals.slice(1), Object.keys(values));
   const taskFilter = parseTaskFilter(values.tasks);
 
-  // Ctrl-C would otherwise leave commands and agents running, some of them spending money.
-  for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]] as const) {
+  // Ctrl-C, or closing the terminal, would otherwise leave commands and agents running, some of them spending money.
+  for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const) {
     process.once(signal, () => {
       abandon();
       console.error(command === 'run' ? '\nInterrupted. Finished trials are saved; run the same command again to continue.' : '\nInterrupted.');

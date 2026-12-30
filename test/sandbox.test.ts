@@ -216,16 +216,19 @@ test('an interrupted bench stops its commands and removes its folders', { skip }
   assert.equal((await running).code, null);
   assert.ok(Date.now() - started < 5000);
 
-  const tmp = path.join(root, 'interrupt');
-  await fs.mkdir(tmp);
-  const cli = spawn(process.execPath, [path.join(PROJECT_ROOT, 'src/cli.ts'), 'validate', '--repeat', '9'], { env: { ...process.env, TMPDIR: tmp }, stdio: ['ignore', 'ignore', 'pipe'] });
-  let stderr = '';
-  cli.stderr.on('data', (d: Buffer) => { stderr += d; });
-  for (let i = 0; i < 100 && (await fs.readdir(tmp)).length === 0; i++) await sleep(50);
-  await sleep(300);
-  cli.kill('SIGINT');
-  const code = await new Promise((resolve) => cli.on('close', resolve));
-  assert.equal(code, 130, stderr);
-  assert.match(stderr, /Interrupted/);
-  assert.deepEqual(await fs.readdir(tmp), []);
+  // Ctrl-C, and the terminal window being closed.
+  for (const [signal, expected] of [['SIGINT', 130], ['SIGHUP', 129]] as const) {
+    const tmp = path.join(root, `interrupt-${signal}`);
+    await fs.mkdir(tmp);
+    const cli = spawn(process.execPath, [path.join(PROJECT_ROOT, 'src/cli.ts'), 'validate', '--repeat', '9'], { env: { ...process.env, TMPDIR: tmp }, stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    cli.stderr.on('data', (d: Buffer) => { stderr += d; });
+    for (let i = 0; i < 100 && (await fs.readdir(tmp)).length === 0; i++) await sleep(50);
+    await sleep(300);
+    cli.kill(signal);
+    const code = await new Promise((resolve) => cli.on('close', resolve));
+    assert.equal(code, expected, stderr);
+    assert.match(stderr, /Interrupted/);
+    assert.deepEqual(await fs.readdir(tmp), []);
+  }
 });
