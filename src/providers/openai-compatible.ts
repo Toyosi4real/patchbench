@@ -7,6 +7,8 @@ interface WireResponse {
   model?: string;
   choices?: { finish_reason: string | null; message: { content?: string | null; refusal?: string | null; tool_calls?: WireToolCall[] } }[];
   usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
+  /** Some gateways report an upstream failure in the body of a 200 response. */
+  error?: { message?: unknown; code?: unknown } | string;
 }
 
 const MAX_ATTEMPTS = 5;
@@ -69,9 +71,17 @@ export class OpenAICompatibleConversation implements Conversation {
           method: 'POST', signal, body: JSON.stringify(body),
           headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
         });
-        if (response.ok) return await response.json() as WireResponse;
-        failure = `HTTP ${response.status}: ${(await response.text()).slice(0, 400)}`;
-        if (response.status !== 429 && response.status !== 408 && response.status < 500) throw new FatalError(failure);
+        let status = response.status;
+        if (response.ok) {
+          const reply = await response.json() as WireResponse;
+          if (!reply.error || reply.choices?.length) return reply;
+          const detail = typeof reply.error === 'string' ? { message: reply.error } : reply.error;
+          status = Number(detail.code) || 502;
+          failure = `The server reported an error${Number(detail.code) ? ` (${detail.code})` : ''}: ${String(detail.message ?? JSON.stringify(detail)).slice(0, 400)}`;
+        } else {
+          failure = `HTTP ${status}: ${(await response.text()).slice(0, 400)}`;
+        }
+        if (status !== 429 && status !== 408 && status < 500) throw new FatalError(failure);
         retryAfterMs = Number(response.headers.get('retry-after') ?? 0) * 1000 || 0;
       } catch (error) {
         if (error instanceof FatalError || signal.aborted) throw error;

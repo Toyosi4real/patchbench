@@ -149,6 +149,18 @@ test('OpenAI-compatible client does not retry a rejected request', async () => {
   s.close();
 });
 
+test('OpenAI-compatible client reads an error sent inside a 200 response, and retries one that may pass', async () => {
+  const json = (res: http.ServerResponse, body: object) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body)); };
+  const busy = await serve((_b, n, res) => json(res, n === 1 ? { error: { message: 'upstream is overloaded', code: 529 } } : { choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] }));
+  assert.equal((await new OpenAICompatibleConversation({ ...spec, baseUrl: busy.url }, 's', 'p', 1).next(null, new AbortController().signal)).text, 'ok');
+  assert.equal(busy.bodies.length, 2);
+  busy.close();
+  const refused = await serve((_b, _n, res) => json(res, { error: { message: 'model not found', code: 404 } }));
+  await assert.rejects(new OpenAICompatibleConversation({ ...spec, baseUrl: refused.url }, 's', 'p', 1).next(null, new AbortController().signal), /The server reported an error \(404\): model not found/);
+  assert.equal(refused.bodies.length, 1);
+  refused.close();
+});
+
 test('OpenAI-compatible client sends the key it was told to use, and says when it is not set', async () => {
   const seen: (string | undefined)[] = [];
   const server = http.createServer((req, res) => { seen.push(req.headers.authorization); req.resume(); res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] })); });
