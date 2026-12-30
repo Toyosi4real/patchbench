@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-const IGNORED = new Set(['node_modules', '.git']);
+/** Finder drops .DS_Store into any folder it shows, which would otherwise count as an edit to the task. */
+const IGNORED = new Set(['node_modules', '.git', '.DS_Store']);
 
 export class PathError extends Error {}
 

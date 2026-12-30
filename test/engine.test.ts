@@ -473,7 +473,7 @@ test('a test that would run uncounted is refused', () => {
   }
 });
 
-test('a task with a broken task.json is refused by name', async () => {
+test('a task with a broken task.json is refused by name, and its hash follows its files', async () => {
   const root = await fs.mkdtemp(path.join(dir, 'tasks-'));
   const task = path.join(root, 'sample');
   await fs.mkdir(path.join(task, 'workspace/test'), { recursive: true });
@@ -484,6 +484,12 @@ test('a task with a broken task.json is refused by name', async () => {
   const load = async (meta: string) => { await fs.writeFile(path.join(task, 'task.json'), meta); return loadTasks(undefined, root); };
   const good = { title: 'Sample', category: 'parsing', difficulty: 'hard' };
   assert.deepEqual((await load(JSON.stringify(good))).map((t) => [t.id, t.title, t.difficulty]), [['sample', 'Sample', 'hard']]);
+  // Looking at the task in Finder is not an edit; changing a file is.
+  const [{ hash }] = await load(JSON.stringify(good)) as [{ hash: string }];
+  await fs.writeFile(path.join(task, 'workspace/.DS_Store'), 'x');
+  assert.equal((await loadTasks(undefined, root))[0]!.hash, hash);
+  await fs.writeFile(path.join(task, 'workspace/new.mjs'), 'x');
+  assert.notEqual((await loadTasks(undefined, root))[0]!.hash, hash);
   await assert.rejects(load('{ "title": '), /sample\/task\.json is missing or not valid JSON/);
   await assert.rejects(load('null'), /task\.json: title must be a non-empty string/);
   await assert.rejects(load(JSON.stringify({ ...good, category: ' ' })), /category must be a non-empty string/);
