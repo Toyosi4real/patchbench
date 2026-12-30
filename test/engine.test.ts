@@ -13,7 +13,7 @@ import { Budget, requestCost } from '../src/pricing.ts';
 import { AnthropicConversation } from '../src/providers/anthropic.ts';
 import { claudeCodeArgs, runClaudeCode } from '../src/providers/claude-code.ts';
 import { OpenAICompatibleConversation } from '../src/providers/openai-compatible.ts';
-import { buildReport, embedJson } from '../src/report.ts';
+import { buildReport, embedJson, markdownReport } from '../src/report.ts';
 import { forEachLimit, planJobs } from '../src/runner.ts';
 import { comparePaired, wilson } from '../src/stats.ts';
 import { loadTasks, parseTaskFilter, PROJECT_ROOT, testNames } from '../src/tasks.ts';
@@ -263,6 +263,23 @@ test('report weighs tasks equally and leaves out infrastructure failures', () =>
     result('a', 't2', 2, 'infra_error', { stop: 'infra_error' }), result('a', 't2', 3, 'failed', { stop: 'budget' }),
   ]).models[0]!;
   assert.deepEqual([r.rate, r.scored, r.excluded, r.costPerSolve], [0.5, 4, 2, 2]);
+});
+
+test('the Markdown report lists models best first, with comparisons, and keeps controls apart', () => {
+  const config = parseConfig({ maxCostUsd: 1, trials: 2, models: [{ ...spec, id: 'weaker' }, { ...spec, id: 'strong' }, { id: 'null', provider: 'scripted', model: 'null' }] });
+  const results = ['t1', 't2'].flatMap((task) => [1, 2].flatMap((trial) => [
+    result('strong', task, trial, 'solved', { costUsd: 0.5 }), result('weaker', task, trial, task === 't1' && trial === 1 ? 'solved' : 'failed'), result('null', task, trial, 'no_change', { costUsd: null }),
+  ]));
+  const tasks = ['t1', 't2'].map((id) => ({ id, title: id, category: '', difficulty: 'hard' as const, hash: id }));
+  const text = markdownReport(buildReport(manifest({ runId: 'nightly', createdAt: '2026-12-26T10:00:00.000Z', config, tasks }), results));
+  assert.deepEqual(text.split('\n').filter((line) => line.startsWith('| ') && !line.startsWith('| Model')), [
+    '| strong | 4 of 4 | 100% (34% to 100%) | 2 of 2 tasks | $0.50 | 1.0s | 0 |',
+    '| weaker | 1 of 4 | 25% (3% to 80%) | 0 of 2 tasks | $4.00 | 1.0s | 0 |',
+    '| null | 0 of 4 | 0% (0% to 66%) | 0 of 2 tasks | n/a | 1.0s | 0 |',
+  ]);
+  assert.match(text, /^## PatchBench results: nightly\n\n2026-12-26, 2 tasks, 2 tries each\./);
+  assert.match(text, /- `weaker` against `strong`: -75 points over 2 shared tasks, p = 0\.500, which is not a clear difference\./);
+  assert.ok(text.indexOf('<details><summary>Control subjects</summary>') < text.indexOf('| null |'));
 });
 
 test('journal survives a crash mid-write, keeps its start date and refuses changed settings', async () => {

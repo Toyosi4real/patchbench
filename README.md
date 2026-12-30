@@ -61,6 +61,7 @@ npm run bench -- list                                    # the tasks, with diffi
 npm run bench -- run --config configs/controls.json --tasks money-split,csv-stream   # only some tasks
 npm run bench -- run --config configs/controls.json --run trial-a                    # name the run yourself
 npm run bench -- report --run controls                   # print saved results again and rebuild the dashboard
+npm run bench -- report --run controls --markdown results.md --json results.json     # the same results as a table to paste, and as data
 ```
 
 A run is saved in `runs/<name>/`, and the name defaults to the config file's name. `run` exits with code 2 when the run is incomplete: the spending limit stopped it before every trial had started, or trials could not run because of a provider error. It says which, and the same command continues the run.

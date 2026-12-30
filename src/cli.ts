@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { compareRuns, exitCode, loadSide, markdownCompare, textCompare, writeCompareDashboard } from './compare.ts';
 import { loadConfig } from './config.ts';
 import { Journal } from './journal.ts';
-import { buildReport, dollars, textReport, writeDashboard } from './report.ts';
+import { buildReport, dollars, markdownReport, textReport, writeDashboard } from './report.ts';
 import { abandon, runBench } from './runner.ts';
 import { detectSandbox } from './sandbox.ts';
 import { loadTasks, parseTaskFilter, PROJECT_ROOT } from './tasks.ts';
@@ -21,6 +21,8 @@ const HELP = `patchbench: test AI coding models on real tasks with hidden tests
       --run <name>         Name of the run (default: the config file's name)
       --tasks <a,b>        Only these tasks
   report --run <name>      Print the results and rebuild the dashboard
+      --markdown <file>    Also write the results as a Markdown table (run takes this too)
+      --json <file>        Also write the summary and every trial result as JSON
   compare <baseline> <candidate>
                            Regression gate: pair two stored runs task by task.
                            Each is a run name, a run folder or a results .jsonl
@@ -43,10 +45,20 @@ const runDirectory = (name: string): string => {
   return path.join(PROJECT_ROOT, 'runs', name);
 };
 
-async function report(name: string): Promise<void> {
+async function report(name: string, files: { markdown?: string; json?: string } = {}): Promise<void> {
   const journal = new Journal(runDirectory(name));
   const result = buildReport(await journal.manifest(), await journal.results());
   console.log(`\n${textReport(result)}\n\nDashboard: ${await writeDashboard(journal, result)}`);
+  await save(files.markdown, 'Markdown: ', markdownReport(result));
+  await save(files.json, 'JSON:     ', `${JSON.stringify(result, null, 2)}\n`);
+}
+
+/** Writes a summary where it was asked for, creating the folder if need be. */
+async function save(file: string | undefined, label: string, text: string): Promise<void> {
+  if (file === undefined) return;
+  await fs.mkdir(path.dirname(path.resolve(file)), { recursive: true });
+  await fs.writeFile(file, text);
+  console.log(`${label} ${file}`);
 }
 
 const OPTIONS = {
@@ -86,14 +98,14 @@ async function main(): Promise<void> {
       if (!detectSandbox()) throw new Error('No sandbox available. Use macOS, or install bubblewrap (bwrap) on Linux.');
       const name = values.run ?? path.basename(values.config, '.json');
       const { spent, notStarted, errors } = await runBench(name, runDirectory(name), await loadConfig(values.config), await loadTasks(taskFilter), console.log);
-      await report(name);
+      await report(name, values);
       console.log(`Spent so far: ${dollars(spent)}`);
       if (notStarted || errors) process.exitCode = 2;
       return;
     }
     case 'report':
       if (!values.run) throw new Error('report needs --run <name>');
-      return await report(values.run);
+      return await report(values.run, values);
     case 'compare': {
       const number = (flag: 'alpha' | 'max-drop' | 'clear-within'): number | undefined => {
         if (values[flag] === undefined) return undefined;
@@ -112,14 +124,8 @@ async function main(): Promise<void> {
         return;
       }
       console.log(`\n${textCompare(result)}\n`);
-      const save = async (flag: 'markdown' | 'json', label: string, text: string): Promise<void> => {
-        if (values[flag] === undefined) return;
-        await fs.mkdir(path.dirname(path.resolve(values[flag])), { recursive: true });
-        await fs.writeFile(values[flag], text);
-        console.log(`${label} ${values[flag]}`);
-      };
-      await save('markdown', 'Markdown: ', markdownCompare(result));
-      await save('json', 'JSON:     ', `${JSON.stringify(result, null, 2)}\n`);
+      await save(values.markdown, 'Markdown: ', markdownCompare(result));
+      await save(values.json, 'JSON:     ', `${JSON.stringify(result, null, 2)}\n`);
       const [only] = result.pairs;
       const who = result.pairs.length === 1 && only!.baseline.modelId !== only!.candidate.modelId ? `-${only!.baseline.modelId}-vs-${only!.candidate.modelId}` : '';
       const name = (result.baseline === result.candidate ? `${result.baseline}${who}` : `${result.baseline}-vs-${result.candidate}${who}`).replaceAll(/[^\w.-]+/g, '-');

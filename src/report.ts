@@ -90,6 +90,28 @@ export function textReport(report: Report): string {
   return lines.join('\n');
 }
 
+/** The results as a Markdown table, for a README or a pull request. Controls are listed apart, since they test the bench and not a model. */
+export function markdownReport(report: Report): string {
+  const tasks = report.manifest.tasks.length;
+  const row = (m: ModelSummary): string => `| ${[
+    m.id, `${m.solved} of ${m.scored}`,
+    m.rate === null || !m.interval ? 'n/a' : `${percent(m.rate)} (${percent(m.interval.low)} to ${percent(m.interval.high)})`,
+    `${m.tasksAlways} of ${m.tasksSeen} tasks`, dollars(m.costPerSolve), m.medianSeconds === null ? 'n/a' : `${m.medianSeconds.toFixed(1)}s`, String(m.excluded),
+  ].join(' | ')} |`;
+  const table = (models: ModelSummary[]): string[] => [
+    '| Model | Trials solved | Solve rate (95% interval) | Solved every time | Cost per solve | Median time | Not scored |', '|---|---|---|---|---|---|---|',
+    ...[...models].sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1)).map(row),
+  ];
+  const subjects = report.models.filter((m) => m.harness !== 'control'), controls = report.models.filter((m) => m.harness === 'control');
+  const out = [`## PatchBench results: ${report.manifest.runId}`, '', `${report.manifest.createdAt.slice(0, 10)}, ${tasks} ${tasks === 1 ? 'task' : 'tasks'}, ${report.manifest.config.trials} ${report.manifest.config.trials === 1 ? 'try' : 'tries'} each. The interval counts tasks, not trials.`];
+  if (subjects.length) out.push('', ...table(subjects));
+  for (const c of report.comparisons) {
+    out.push('', `- \`${c.a}\` against \`${c.b}\`: ${c.difference >= 0 ? '+' : ''}${Math.round(c.difference * 100)} points over ${c.tasks} shared ${c.tasks === 1 ? 'task' : 'tasks'}, p = ${c.pValue.toFixed(3)}${c.pValue < 0.05 ? '' : ', which is not a clear difference'}.`);
+  }
+  if (controls.length) out.push('', subjects.length ? '<details><summary>Control subjects</summary>' : 'Control subjects, which test the bench itself:', '', ...table(controls), ...(subjects.length ? ['', '</details>'] : []));
+  return `${out.join('\n')}\n`;
+}
+
 /** "<" is escaped so that model output containing "</script>" cannot break out of the data block. */
 export const embedJson = (value: unknown): string =>
   JSON.stringify(value).replaceAll('<', '\\u003c').replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029');
