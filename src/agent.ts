@@ -1,6 +1,6 @@
 import { requestCost, type Budget } from './pricing.ts';
 import type { ToolBox } from './tools.ts';
-import { addUsage, zeroUsage, type AgentRun, type AgentStop, type Conversation, type ModelSpec, type ToolResult, type TraceStep } from './types.ts';
+import { addUsage, ProviderError, zeroUsage, type AgentRun, type AgentStop, type Conversation, type ModelSpec, type ToolResult, type TraceStep } from './types.ts';
 
 export const SYSTEM_PROMPT = `You are fixing code in a small JavaScript project. Use the tools to inspect the files, make the change that is asked for, and check your work.
 Your source files are graded by tests you cannot see, which cover everything the request describes. Changes to files under test/ are discarded. No packages can be installed.
@@ -30,7 +30,7 @@ export async function runAgent(conversation: Conversation, tools: ToolBox, model
     try {
       turn = await conversation.next(pending, options.signal);
     } catch (error) {
-      if (options.signal.aborted) return finish('timeout');
+      if (options.signal.aborted && !(error instanceof ProviderError)) return finish('timeout');
       return finish('infra_error', error instanceof Error ? error.message : String(error));
     }
     const step: TraceStep = { text: clip(turn.text), latencyMs: Math.round(performance.now() - started), usage: turn.usage, tools: [] };

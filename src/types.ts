@@ -70,6 +70,9 @@ export interface Conversation {
   next(results: ToolResult[] | null, signal: AbortSignal): Promise<ModelTurn>;
 }
 
+/** The provider was failing when the trial ended. Even if time also ran out, that says nothing about the model. */
+export class ProviderError extends Error {}
+
 export type AgentStop =
   | 'finished' | 'step_limit' | 'timeout' | 'budget' | 'truncated' | 'refusal' | 'infra_error';
 

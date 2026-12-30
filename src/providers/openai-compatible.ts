@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { TOOLS } from '../tools.ts';
-import type { Conversation, ModelSpec, ModelTurn, ToolCall, ToolResult } from '../types.ts';
+import { ProviderError, type Conversation, type ModelSpec, type ModelTurn, type ToolCall, type ToolResult } from '../types.ts';
 
 interface WireToolCall { id: string; type: 'function'; function: { name: string; arguments: string } }
 interface WireResponse {
@@ -89,7 +89,7 @@ export class OpenAICompatibleConversation implements Conversation {
       }
       if (attempt === MAX_ATTEMPTS) throw new Error(`Gave up after ${attempt} attempts. ${failure!}`);
       const backoff = this.#baseDelayMs * 2 ** (attempt - 1) * (0.5 + Math.random());
-      await sleep(Math.max(retryAfterMs, backoff), undefined, { signal });
+      await sleep(Math.max(retryAfterMs, backoff), undefined, { signal }).catch(() => { throw new ProviderError(`The time limit passed while waiting to try again. ${failure}`); });
     }
   }
 }

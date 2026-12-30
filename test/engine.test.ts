@@ -144,6 +144,24 @@ test('OpenAI-compatible client retries, parses tools and keeps history', async (
   s.close();
 });
 
+test('a trial that ran out of time while the provider was failing is an outage, not a miss by the model', async () => {
+  const s = await serve((_b, n, res) => {
+    if (n > 1) return void res.writeHead(429, { 'retry-after': '60' }).end('slow down');
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ choices: [{ finish_reason: 'tool_calls', message: { content: null, tool_calls: [{ id: 'a', type: 'function', function: { name: 'list_files', arguments: '{}' } }] } }] }));
+  });
+  const run = (signal: AbortSignal) => runAgent(new OpenAICompatibleConversation({ ...spec, baseUrl: s.url }, 's', 'p', 1), new ToolBox({ writable: [dir], hidden: [] }, 1000), spec, { maxSteps: 5, budget: new Budget(100), signal });
+  const outage = await run(AbortSignal.timeout(300));
+  assert.deepEqual([outage.stop, outage.stepCount], ['infra_error', 1]);
+  assert.match(outage.error!, /The time limit passed while waiting to try again\. HTTP 429: slow down/);
+  s.close();
+  // A model that is only slow to answer still runs out of its own time.
+  const slow = await serve(() => {});
+  const late = await runAgent(new OpenAICompatibleConversation({ ...spec, baseUrl: slow.url }, 's', 'p', 1), new ToolBox({ writable: [dir], hidden: [] }, 1000), spec, { maxSteps: 5, budget: new Budget(100), signal: AbortSignal.timeout(200) });
+  assert.equal(late.stop, 'timeout');
+  slow.close();
+});
+
 test('OpenAI-compatible client does not retry a rejected request', async () => {
   const s = await serve((_b, _n, res) => { res.writeHead(401).end('no key'); });
   await assert.rejects(new OpenAICompatibleConversation({ ...spec, baseUrl: s.url }, 's', 'p', 1).next(null, new AbortController().signal), /401/);
