@@ -136,9 +136,9 @@ Each side is a run name, a run folder or a results `.jsonl` file, and several ca
 | `trialTimeoutSec` | 900 | time limit for one trial |
 | `commandTimeoutSec` | 60 | time limit for one command the model runs |
 
-Each model needs an `id` (your name for it, used in results), a `provider` (`anthropic`, `openai-compatible`, `claude-code` or `scripted`) and a `model` (the provider's name for it). `effort` is optional: `low`, `medium`, `high`, `xhigh` or `max`. The two API providers also need `pricing`, in US dollars per million tokens: `input` and `output`, optionally `cacheRead` and `cacheWrite`, and optionally a second card under `long` for prompts above `long.above` tokens. `openai-compatible` needs `baseUrl`, and `apiKeyEnv` names the environment variable that holds its key, and `extraBody` adds fields to every request. `claude-code` accepts `binary`, the path to the CLI.
+Each model needs an `id` (your name for it, used in results), a `provider` (`anthropic`, `openai-compatible`, `claude-code` or `scripted`) and a `model` (the provider's name for it). `effort` is optional for `anthropic` and `claude-code`: `low`, `medium`, `high`, `xhigh` or `max`. The two API providers also need `pricing`, in US dollars per million tokens: `input` and `output`, optionally `cacheRead` and `cacheWrite`, and optionally a second card under `long` for prompts above `long.above` tokens. `openai-compatible` needs `baseUrl`, and `apiKeyEnv` names the environment variable that holds its key, and `extraBody` adds fields to every request. `claude-code` accepts `binary`, the path to the CLI.
 
-A misspelled setting is an error, not a silent default. A run can continue with different `trials`, `concurrency` or `maxCostUsd`; any other change needs a new `--run` name, so that one run never mixes results made under different rules.
+A misspelled setting is an error, not a silent default, and so is a setting the chosen provider would ignore: `effort` with `openai-compatible`, for example, belongs in `extraBody` under the name that server uses. A run can continue with different `trials`, `concurrency` or `maxCostUsd`; any other change needs a new `--run` name, so that one run never mixes results made under different rules.
 
 ## How a trial works
 

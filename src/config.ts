@@ -6,6 +6,17 @@ const SCRIPTS = ['oracle', 'null', 'cheater', 'flaky'];
 const DEFAULTS = { trials: 3, concurrency: 2, maxSteps: 40, trialTimeoutSec: 900, commandTimeoutSec: 60 };
 
 const MODEL_KEYS = ['id', 'provider', 'model', 'effort', 'pricing', 'baseUrl', 'apiKeyEnv', 'extraBody', 'binary'];
+/** Settings each provider acts on, beyond id, provider and model. Any other would be accepted and then ignored. */
+const USED: Record<string, string[]> = {
+  anthropic: ['effort', 'pricing'],
+  'openai-compatible': ['pricing', 'baseUrl', 'apiKeyEnv', 'extraBody'],
+  'claude-code': ['effort', 'binary'],
+  scripted: [],
+};
+const UNUSED_HINT: Record<string, string> = {
+  'openai-compatible.effort': 'servers name this differently, so send it through extraBody, such as { "reasoning_effort": "high" }',
+  'claude-code.pricing': 'Claude Code reports its own cost',
+};
 const PRICE_KEYS = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 /** A misspelled setting would otherwise be ignored and its default used without a word. */
@@ -33,8 +44,15 @@ export function parseConfig(raw: unknown): BenchConfig {
     ids.add(m.id);
     for (const key of unknownKeys(m, MODEL_KEYS)) problems.push(`${m.id}: unknown setting "${key}"`);
     if (m.effort !== undefined && !EFFORTS.includes(m.effort)) problems.push(`${m.id}: effort must be one of ${EFFORTS.join(', ')}`);
-    if (!m.model) problems.push(`${m.id}: model is required`);
+    if (typeof m.model !== 'string' || !m.model) problems.push(`${m.id}: model is required, as text`);
     if (!PROVIDERS.includes(m.provider)) problems.push(`${m.id}: unknown provider "${m.provider}"`);
+    for (const key of PROVIDERS.includes(m.provider) ? MODEL_KEYS.slice(3).filter((k) => (m as never)[k] !== undefined && !USED[m.provider]!.includes(k)) : []) {
+      const hint = UNUSED_HINT[`${m.provider}.${key}`];
+      problems.push(`${m.id}: ${key} has no effect with the ${m.provider} provider${hint ? `: ${hint}` : ''}`);
+    }
+    for (const key of ['baseUrl', 'apiKeyEnv', 'binary'] as const) if (m[key] !== undefined && (typeof m[key] !== 'string' || !m[key])) problems.push(`${m.id}: ${key} must be text`);
+    if (typeof m.baseUrl === 'string' && m.baseUrl && !/^https?:$/.test(URL.parse(m.baseUrl)?.protocol ?? '')) problems.push(`${m.id}: baseUrl must be a full http or https address, such as http://localhost:11434/v1`);
+    if (m.extraBody !== undefined && !isRecord(m.extraBody)) problems.push(`${m.id}: extraBody must be an object of request fields`);
     if (m.provider === 'scripted' && !SCRIPTS.includes(m.model)) problems.push(`${m.id}: unknown script "${m.model}"`);
     if (m.provider === 'openai-compatible' && !m.baseUrl) problems.push(`${m.id}: baseUrl is required`);
     if ((m.provider === 'anthropic' || m.provider === 'openai-compatible') && !m.pricing) {

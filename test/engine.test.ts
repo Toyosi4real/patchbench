@@ -291,6 +291,17 @@ test('config rejects unsafe or ambiguous settings', () => {
   assert.throws(parse({ models: [{ ...spec, baseURL: 'http://localhost' }] }), /m: unknown setting "baseURL"/);
   assert.throws(parse({ models: [{ ...spec, effort: 'extreme' }] }), /m: effort must be one of low, medium, high, xhigh, max/);
   assert.throws(parse({ models: 'm' }), /models must be a non-empty list/);
+  // A setting the chosen provider never reads is refused, not quietly dropped.
+  const local = { id: 'l', provider: 'openai-compatible', model: 'x', baseUrl: 'http://localhost:11434/v1', pricing };
+  assert.doesNotThrow(parse({ models: [{ ...local, apiKeyEnv: 'KEY', extraBody: { reasoning_effort: 'high' } }] }));
+  assert.throws(parse({ models: [{ ...local, effort: 'high' }] }), /l: effort has no effect with the openai-compatible provider: .*extraBody/);
+  assert.throws(parse({ models: [{ ...spec, baseUrl: 'http://localhost:1' }] }), /m: baseUrl has no effect with the anthropic provider/);
+  assert.throws(parse({ models: [{ id: 'c', provider: 'claude-code', model: 'x', pricing }] }), /c: pricing has no effect with the claude-code provider: Claude Code reports its own cost/);
+  assert.throws(parse({ models: [{ id: 's', provider: 'scripted', model: 'oracle', binary: '/bin/x' }] }), /s: binary has no effect/);
+  assert.doesNotThrow(parse({ models: [{ id: 'c', provider: 'claude-code', model: 'x', effort: 'low', binary: '/opt/claude' }] }));
+  assert.throws(parse({ models: [{ ...local, baseUrl: 'localhost:11434/v1' }] }), /l: baseUrl must be a full http or https address/);
+  assert.throws(parse({ models: [{ ...local, extraBody: 'x' }] }), /l: extraBody must be an object/);
+  assert.throws(parse({ models: [{ ...spec, model: 5 }] }), /m: model is required, as text/);
   assert.throws(parse({ models: [{ ...spec, pricing: { input: 1, output: 2, cacheread: 0.1 } }] }), /m: unknown pricing setting "cacheread"/);
   assert.throws(parse({ models: [{ ...spec, pricing: { input: 1, output: 2, long: { over: 1000, input: 2, output: 4 } } }] }), /m: unknown pricing long setting "over"[^]*m: pricing long above must be a positive number/);
   assert.throws(parse({ models: [{ ...spec, pricing: { input: 1, output: 2, long: { above: 1000, input: 2 } } }] }), /m: pricing long output must be a number/);
