@@ -208,4 +208,12 @@ test('the compare command reads run folders and exits with the gate result', asy
   assert.match(missing.out, /No run or results file was found/);
   assert.match((await cli(good, bad, '--alpha', 'lots')).out, /--alpha needs a number, not "lots"/);
   assert.equal((await cli(good)).code, 2);
+  // Only a regression may exit with 1, so a mistyped option or a summary that cannot be saved exits with 2.
+  const typo = await cli(bad, good, '--max-dorp', '5');
+  assert.equal(typo.code, 2);
+  assert.match(typo.out, /--max-dorp/);
+  await fs.writeFile(path.join(dir, 'a-file'), '');
+  assert.equal((await cli(bad, good, '--markdown', path.join(dir, 'a-file', 'gate.md'))).code, 2);
+  assert.equal((await cli(bad, good, '--markdown', path.join(dir, 'new-folder', 'gate.md'))).code, 0);
+  assert.match(await fs.readFile(path.join(dir, 'new-folder', 'gate.md'), 'utf8'), /PASS/);
 });

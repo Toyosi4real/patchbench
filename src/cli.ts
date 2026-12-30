@@ -47,15 +47,17 @@ async function report(name: string): Promise<void> {
   console.log(`\n${textReport(result)}\n\nDashboard: ${await writeDashboard(journal, result)}`);
 }
 
+const OPTIONS = {
+  config: { type: 'string' }, run: { type: 'string' }, tasks: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+  'baseline-model': { type: 'string' }, 'candidate-model': { type: 'string' }, alpha: { type: 'string' }, 'max-drop': { type: 'string' }, 'clear-within': { type: 'string' },
+  'require-evidence': { type: 'boolean' }, markdown: { type: 'string' }, json: { type: 'string' }, html: { type: 'string' },
+} as const;
+
+/** The command, read leniently, so that it is known even when the rest of the line is rejected. */
+const commandName = (): string | undefined => parseArgs({ allowPositionals: true, strict: false, options: OPTIONS }).positionals[0];
+
 async function main(): Promise<void> {
-  const { positionals, values } = parseArgs({
-    allowPositionals: true,
-    options: {
-      config: { type: 'string' }, run: { type: 'string' }, tasks: { type: 'string' }, help: { type: 'boolean', short: 'h' },
-      'baseline-model': { type: 'string' }, 'candidate-model': { type: 'string' }, alpha: { type: 'string' }, 'max-drop': { type: 'string' }, 'clear-within': { type: 'string' },
-      'require-evidence': { type: 'boolean' }, markdown: { type: 'string' }, json: { type: 'string' }, html: { type: 'string' },
-    },
-  });
+  const { positionals, values } = parseArgs({ allowPositionals: true, options: OPTIONS });
   const command = positionals[0];
   if (values.help || !command) return void console.log(HELP);
   const taskFilter = parseTaskFilter(values.tasks);
@@ -116,8 +118,14 @@ async function main(): Promise<void> {
         return;
       }
       console.log(`\n${textCompare(result)}\n`);
-      if (values.markdown) { await fs.writeFile(values.markdown, markdownCompare(result)); console.log(`Markdown:  ${values.markdown}`); }
-      if (values.json) { await fs.writeFile(values.json, `${JSON.stringify(result, null, 2)}\n`); console.log(`JSON:      ${values.json}`); }
+      const save = async (flag: 'markdown' | 'json', label: string, text: string): Promise<void> => {
+        if (values[flag] === undefined) return;
+        await fs.mkdir(path.dirname(path.resolve(values[flag])), { recursive: true });
+        await fs.writeFile(values[flag], text);
+        console.log(`${label} ${values[flag]}`);
+      };
+      await save('markdown', 'Markdown: ', markdownCompare(result));
+      await save('json', 'JSON:     ', `${JSON.stringify(result, null, 2)}\n`);
       const [only] = result.pairs;
       const who = result.pairs.length === 1 && only!.baseline.modelId !== only!.candidate.modelId ? `-${only!.baseline.modelId}-vs-${only!.candidate.modelId}` : '';
       const name = (result.baseline === result.candidate ? `${result.baseline}${who}` : `${result.baseline}-vs-${result.candidate}${who}`).replaceAll(/[^\w.-]+/g, '-');
@@ -132,5 +140,6 @@ async function main(): Promise<void> {
 
 main().catch((error: unknown) => {
   console.error(error instanceof Error ? error.message : error);
-  process.exitCode = 1;
+  // For the gate, 1 means a regression. A mistyped option or a summary that could not be saved must not be read as one.
+  process.exitCode = commandName() === 'compare' ? 2 : 1;
 });

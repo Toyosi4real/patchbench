@@ -112,7 +112,7 @@ There are three possible answers, and the middle one is the common one with few 
 | Not enough evidence | neither a drop nor its absence can be shown | 0, or 3 with `--require-evidence` |
 | No regression, or improved | a drop of more than `--clear-within` points is ruled out | 0 |
 
-Exit code 2 means the runs could not be compared at all. The control subjects show the other two answers: in a control run, `--baseline-model oracle --candidate-model null` fails the gate, and two control runs of 15 trials each pass it for the oracle.
+Exit code 2 means the gate could not do its work: the runs could not be compared at all, an option was mistyped, or a summary could not be saved. Only a regression exits with 1. The control subjects show the other two answers: in a control run, `--baseline-model oracle --candidate-model null` fails the gate, and two control runs of 15 trials each pass it for the oracle.
 
 **How it decides.** The tests are exact; none relies on a bell-curve approximation, which is wrong at these sample sizes.
 
