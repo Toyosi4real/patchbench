@@ -32,11 +32,15 @@ export async function grade(task: Task, produced: Snapshot, trialRoot: string, t
     { suite: 'visible' as const, file: 'test/visible.test.mjs', expected: task.visibleTests },
     { suite: 'hidden' as const, file: 'hidden/hidden.test.mjs', expected: task.hiddenTests },
   ];
-  const run = (file: string, limitMs: number, only: string[] = []): Promise<CommandResult> => runSandboxed(
-    [nodeExecutable, '--test', '--test-timeout=10000', `--test-reporter=${path.join(harness, 'reporter.mjs')}`, ...only, file],
-    { writable: [ws, tmp], readable: [harness], hidden: [tmpRoot, PROJECT_ROOT] },
-    limitMs,
-  );
+  const run = async (file: string, limitMs: number, only: string[] = []): Promise<CommandResult> => {
+    const result = await runSandboxed(
+      [nodeExecutable, '--test', '--test-timeout=10000', `--test-reporter=${path.join(harness, 'reporter.mjs')}`, ...only, file],
+      { writable: [ws, tmp], readable: [harness], hidden: [tmpRoot, PROJECT_ROOT] },
+      limitMs,
+    );
+    // Errors name files by where this copy happened to be; the path inside the workspace is what a reader needs.
+    return { ...result, output: result.output.replaceAll(`${ws}/`, '') };
+  };
   const outcomes: TestOutcome[] = [];
   for (const { suite, file, expected } of suites) {
     const result = await run(file, 60_000);
@@ -70,10 +74,12 @@ const TIMED_OUT = 'Test run timed out';
 /** A test counts as passed only if we expected it by name and saw it pass. Silence is failure. */
 export function matchOutcomes(expected: string[], suite: TestOutcome['suite'], output: string, timedOut: boolean): TestOutcome[] {
   const seen = new Map<string, { passed: boolean; error?: string }>();
+  let crash = '';
   for (const line of output.split('\n')) {
     if (!line.startsWith('{')) continue;
     try {
-      const event = JSON.parse(line) as { name: string; passed: boolean; error?: string };
+      const event = JSON.parse(line) as { name: string; passed: boolean; error?: string; crash?: string };
+      if (event.crash) { crash = event.crash; continue; }
       const earlier = seen.get(event.name);
       seen.set(event.name, earlier && !earlier.passed ? earlier : event);
     } catch { /* not one of ours */ }
@@ -81,7 +87,7 @@ export function matchOutcomes(expected: string[], suite: TestOutcome['suite'], o
   return expected.map((name) => {
     const hit = seen.get(name);
     if (hit) return { name, suite, passed: hit.passed, ...(hit.error ? { error: hit.error } : {}) };
-    return { name, suite, passed: false, error: timedOut ? TIMED_OUT : 'Test never reported a result' };
+    return { name, suite, passed: false, error: timedOut ? TIMED_OUT : `Test never reported a result${crash ? `. The test file failed: ${crash}` : ''}` };
   });
 }
 

@@ -170,6 +170,18 @@ test('grading survives a model that puts a file or folder where the tests belong
   }
 });
 
+test('a test file that could not run says why, and one that quits quietly does not get a made-up reason', { skip }, async () => {
+  const [task] = await loadTasks(['money-split']);
+  const start = await snapshot(path.join(task!.dir, 'workspace'));
+  const errors = async (source: string): Promise<(string | undefined)[]> => [...new Set((await grade(task!, new Map([...start, ['src/allocate.mjs', source]]), root, root)).map((t) => t.error))];
+  const silent = 'Test never reported a result';
+  assert.deepEqual(await errors('export class A { #x; #x() {} }'), [`${silent}. The test file failed: SyntaxError: Identifier '#x' has already been declared`]);
+  assert.deepEqual(await errors("import './gone.mjs'; export const allocate = 1;"), [`${silent}. The test file failed: Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'src/gone.mjs' imported from src/allocate.mjs`]);
+  assert.deepEqual(await errors('export const allocate = 1; process.exit(3);'), [`${silent}. The test file failed: ended early with exit code 3`]);
+  assert.deepEqual(await errors('export const allocate = 1; process.kill(process.pid, "SIGKILL");'), [`${silent}. The test file failed: stopped by SIGKILL`]);
+  assert.deepEqual(await errors('export const allocate = 1; process.exit(0);'), [silent]);
+});
+
 test('files a command locked with chmod can still be read back and deleted', { skip }, async () => {
   const locked = path.join(root, 'locked/ws');
   await fs.mkdir(locked, { recursive: true });
