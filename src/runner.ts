@@ -75,6 +75,9 @@ function converse(model: ModelSpec, task: Task, trial: number): Conversation {
   }
 }
 
+/** Far above any task's source, and small enough to keep in a trace. */
+const WORKSPACE_LIMIT = { maxFileBytes: 1_000_000, maxTotalBytes: 8_000_000 };
+
 export async function runTrial(job: Job, config: BenchConfig, budget: Budget, baseline: TestOutcome[], tmpRoot: string): Promise<Trace> {
   const started = performance.now();
   const trialRoot = path.join(tmpRoot, job.key);
@@ -102,7 +105,7 @@ export async function runTrial(job: Job, config: BenchConfig, budget: Budget, ba
   const agentMs = Math.round(performance.now() - started);
 
   await unlock(ws);
-  const after = await snapshot(ws);
+  const after = await snapshot(ws, WORKSPACE_LIMIT);
   const diff = changes(before, after);
   const sourceChanged = diff.some((c) => !isProtected(c.file));
   const tests = run.stop === 'infra_error' ? [] : sourceChanged ? await grade(job.task, after, trialRoot, tmpRoot) : baseline;

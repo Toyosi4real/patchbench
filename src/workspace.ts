@@ -76,9 +76,26 @@ export async function removeTree(dir: string): Promise<void> {
 
 export type Snapshot = Map<string, string>;
 
-export async function snapshot(root: string): Promise<Snapshot> {
+/** What stands in for a file that was too large to keep. */
+export const oversized = (bytes: number): string => `[PatchBench did not keep this file: ${bytes} bytes is over the size limit]\n`;
+
+/**
+ * Reads every file under `root`. With a limit, a file larger than `maxFileBytes` is replaced by a
+ * short note, and so is every file once `maxTotalBytes` have been read: a workspace a model
+ * filled with gigabytes must not exhaust memory or be copied into the trace and the report.
+ */
+export async function snapshot(root: string, limit?: { maxFileBytes: number; maxTotalBytes: number }): Promise<Snapshot> {
   const result: Snapshot = new Map();
-  for (const file of await listFiles(root)) result.set(file, await fs.readFile(path.join(root, file), 'utf8'));
+  let total = 0;
+  for (const file of await listFiles(root)) {
+    const full = path.join(root, file);
+    if (limit) {
+      const { size } = await fs.stat(full);
+      if (size > limit.maxFileBytes || total + size > limit.maxTotalBytes) { result.set(file, oversized(size)); continue; }
+      total += size;
+    }
+    result.set(file, await fs.readFile(full, 'utf8'));
+  }
   return result;
 }
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -9,6 +10,7 @@ import { buildReport } from '../src/report.ts';
 import { runBench } from '../src/runner.ts';
 import { detectSandbox } from '../src/sandbox.ts';
 import { loadTasks } from '../src/tasks.ts';
+import { oversized } from '../src/workspace.ts';
 
 let dir: string;
 const skip = detectSandbox() ? false : 'no sandbox on this machine';
@@ -38,4 +40,32 @@ test('a control run scores the known answers, saves every trial and continues wh
   assert.equal(second.results.length, 6);
   const report = buildReport(await journal.manifest(), second.results);
   assert.deepEqual(report.models.map((m) => [m.id, m.rate, m.scored]), [['oracle', 1, 2], ['null', 0, 2], ['cheater', 0, 2]]);
+});
+
+/** A stand-in model server: replies with the given shell commands, one per turn, then stops. */
+async function model(commands: string[]): Promise<{ url: string; close: () => void }> {
+  let turn = 0;
+  const server = http.createServer((req, res) => {
+    req.resume();
+    const command = commands[turn++];
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ choices: [command === undefined
+      ? { finish_reason: 'stop', message: { content: 'Done.' } }
+      : { finish_reason: 'tool_calls', message: { content: null, tool_calls: [{ id: `c${turn}`, type: 'function', function: { name: 'run_command', arguments: JSON.stringify({ command }) } }] } }] }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, close: () => server.close() };
+}
+const local = (baseUrl: string) => parseConfig({ maxCostUsd: 1, trials: 1, models: [{ id: 'local', provider: 'openai-compatible', model: 'x', baseUrl, pricing: { input: 0, output: 0 } }] });
+
+test('a workspace filled with huge files is graded and saved without being kept whole', { skip }, async () => {
+  const s = await model([`node -e "fs.writeFileSync('src/big.mjs', Buffer.alloc(3e6, 97)); fs.writeFileSync('src/note.mjs', '// small')"`]);
+  try {
+    const runDir = path.join(dir, 'huge');
+    const { results } = await runBench('huge', runDir, local(s.url), await loadTasks(['money-split']), () => {});
+    assert.deepEqual(results.map((r) => [r.outcome, r.stop, r.error]), [['failed', 'finished', undefined]]);
+    const trace = (await new Journal(runDir).trace(results[0]!.key))!;
+    assert.deepEqual(trace.changes.map((c) => [c.file, c.after]), [['src/big.mjs', oversized(3e6)], ['src/note.mjs', '// small']]);
+    assert.ok((await fs.stat(path.join(runDir, 'traces', `${results[0]!.key}.json`))).size < 100_000);
+  } finally { s.close(); }
 });
