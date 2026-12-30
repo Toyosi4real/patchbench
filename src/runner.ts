@@ -7,6 +7,7 @@ import { gradeStart } from './baseline.ts';
 import { classify, grade, isProtected } from './grader.ts';
 import { Journal, type Manifest, type Trace } from './journal.ts';
 import { forEachLimit } from './limit.ts';
+import { missingSetup } from './preflight.ts';
 import { Budget } from './pricing.ts';
 import { isScored } from './report.ts';
 import { AnthropicConversation } from './providers/anthropic.ts';
@@ -130,6 +131,9 @@ async function runLocked(journal: Journal, runId: string, config: BenchConfig, t
   // Exactly the trials the report scores: one that was solved as the budget ran out counts there, so it is not paid for again.
   const done = new Set((await journal.results()).filter(isScored).map((r) => r.key));
   const jobs = planJobs(config, tasks, done);
+  // Checked before anything is spent: otherwise every trial of that model would fail while the others were paid for.
+  const missing = config.models.filter((model) => jobs.some((job) => job.model.id === model.id)).map(missingSetup).filter((problem) => problem !== null);
+  if (missing.length) throw new Error(`The run cannot start:\n  - ${missing.join('\n  - ')}`);
   const budget = new Budget(config.maxCostUsd, attempts.reduce((sum, r) => sum + (r.costUsd ?? 0), 0));
   log(`${jobs.length} ${jobs.length === 1 ? 'trial' : 'trials'} to run, ${done.size} already done. Spending limit $${config.maxCostUsd.toFixed(2)}.`);
 

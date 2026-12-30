@@ -216,3 +216,22 @@ test('the grade of the starting code is kept until the task changes, and a damag
   await start();
   assert.deepEqual([graded, (await fs.readdir(cache)).length], [6, 2]);
 });
+
+test('a run with a missing key or CLI stops before any trial, naming everything that is missing', async () => {
+  delete process.env.PATCHBENCH_TEST_KEY;
+  const config = parseConfig({ maxCostUsd: 1, trials: 1, models: [
+    { id: 'fine', provider: 'scripted', model: 'oracle' },
+    { id: 'keyless', provider: 'openai-compatible', model: 'x', baseUrl: 'http://127.0.0.1:1', apiKeyEnv: 'PATCHBENCH_TEST_KEY', pricing: { input: 0, output: 0 } },
+    { id: 'gone', provider: 'claude-code', model: 'x', binary: '/does/not/exist' },
+    { id: 'relative', provider: 'claude-code', model: 'x', binary: './claude' },
+    { id: 'unknown', provider: 'claude-code', model: 'x', binary: 'no-such-command' },
+  ] });
+  const runDir = path.join(dir, 'unready');
+  await assert.rejects(runBench('unready', runDir, config, await loadTasks(['money-split']), () => {}), (error: Error) => {
+    assert.match(error.message, /^The run cannot start:\n {2}- keyless: .*PATCHBENCH_TEST_KEY.*\n {2}- gone: there is no program at \/does\/not\/exist\n {2}- relative: binary must be a full path.*\n {2}- unknown: the command "no-such-command" was not found/);
+    return true;
+  });
+  assert.deepEqual(await new Journal(runDir).results(), []);
+  // The claim on the run is given up, so it can be started once the setup is fixed.
+  await assert.rejects(fs.access(path.join(runDir, 'run.lock')));
+});
