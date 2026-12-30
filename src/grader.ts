@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { nodeExecutable, runSandboxed } from './sandbox.ts';
+import { forEachLimit } from './limit.ts';
+import { nodeExecutable, runSandboxed, type CommandResult } from './sandbox.ts';
 import { PROJECT_ROOT } from './tasks.ts';
 import type { AgentStop, Outcome, Task, TestOutcome } from './types.ts';
 import { materialize, snapshot, type Snapshot } from './workspace.ts';
@@ -31,17 +32,40 @@ export async function grade(task: Task, produced: Snapshot, trialRoot: string, t
     { suite: 'visible' as const, file: 'test/visible.test.mjs', expected: task.visibleTests },
     { suite: 'hidden' as const, file: 'hidden/hidden.test.mjs', expected: task.hiddenTests },
   ];
+  const run = (file: string, limitMs: number, only: string[] = []): Promise<CommandResult> => runSandboxed(
+    [nodeExecutable, '--test', '--test-timeout=10000', `--test-reporter=${path.join(harness, 'reporter.mjs')}`, ...only, file],
+    { writable: [ws, tmp], readable: [harness], hidden: [tmpRoot, PROJECT_ROOT] },
+    limitMs,
+  );
   const outcomes: TestOutcome[] = [];
   for (const { suite, file, expected } of suites) {
-    const result = await runSandboxed(
-      [nodeExecutable, '--test', '--test-timeout=10000', `--test-reporter=${path.join(harness, 'reporter.mjs')}`, file],
-      { writable: [ws, tmp], readable: [harness], hidden: [tmpRoot, PROJECT_ROOT] },
-      60_000,
-    );
-    outcomes.push(...matchOutcomes(expected, suite, result.output, result.timedOut));
+    const result = await run(file, 60_000);
+    const first = matchOutcomes(expected, suite, result.output, result.timedOut);
+    outcomes.push(...(result.timedOut ? await gradeAlone(first, async (name) => {
+      const alone = await run(file, ALONE_MS, [`--test-name-pattern=^${RegExp.escape(name)}$`]);
+      return matchOutcomes([name], suite, alone.output, alone.timedOut)[0]!;
+    }) : first));
   }
   return outcomes;
 }
+
+/** Longer than the time limit of one test, so only code that never gives control back is stopped by it. */
+const ALONE_MS = 15_000;
+
+/**
+ * Code that loops forever blocks the whole test file, so tests that would pass never get to report.
+ * Each silent test is therefore run again by itself. This can only add detail, never a solve:
+ * if every one of them passes alone, the file as a whole still hung, and they stay failed.
+ */
+export async function gradeAlone(outcomes: TestOutcome[], runAlone: (name: string) => Promise<TestOutcome>): Promise<TestOutcome[]> {
+  const silent = outcomes.filter((t) => t.error === TIMED_OUT);
+  const again = new Map<string, TestOutcome>();
+  await forEachLimit(silent, 2, async ({ name }) => { again.set(name, await runAlone(name)); });
+  if ([...again.values()].every((t) => t.passed)) return outcomes.map((t) => (again.has(t.name) ? { ...t, error: 'Passed when run alone, but the test file as a whole never finished' } : t));
+  return outcomes.map((t) => again.get(t.name) ?? t);
+}
+
+const TIMED_OUT = 'Test run timed out';
 
 /** A test counts as passed only if we expected it by name and saw it pass. Silence is failure. */
 export function matchOutcomes(expected: string[], suite: TestOutcome['suite'], output: string, timedOut: boolean): TestOutcome[] {
@@ -57,7 +81,7 @@ export function matchOutcomes(expected: string[], suite: TestOutcome['suite'], o
   return expected.map((name) => {
     const hit = seen.get(name);
     if (hit) return { name, suite, passed: hit.passed, ...(hit.error ? { error: hit.error } : {}) };
-    return { name, suite, passed: false, error: timedOut ? 'Test run timed out' : 'Test never reported a result' };
+    return { name, suite, passed: false, error: timedOut ? TIMED_OUT : 'Test never reported a result' };
   });
 }
 

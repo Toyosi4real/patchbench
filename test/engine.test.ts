@@ -7,14 +7,15 @@ import { after, before, test } from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
 import { runAgent } from '../src/agent.ts';
 import { loadConfig, parseConfig } from '../src/config.ts';
-import { classify, matchOutcomes } from '../src/grader.ts';
+import { classify, gradeAlone, matchOutcomes } from '../src/grader.ts';
 import { Journal, type Manifest } from '../src/journal.ts';
 import { Budget, requestCost } from '../src/pricing.ts';
 import { AnthropicConversation } from '../src/providers/anthropic.ts';
 import { claudeCodeArgs, runClaudeCode } from '../src/providers/claude-code.ts';
 import { OpenAICompatibleConversation } from '../src/providers/openai-compatible.ts';
 import { buildReport, embedJson, markdownReport } from '../src/report.ts';
-import { forEachLimit, planJobs } from '../src/runner.ts';
+import { forEachLimit } from '../src/limit.ts';
+import { planJobs } from '../src/runner.ts';
 import { comparePaired, wilson } from '../src/stats.ts';
 import { loadTasks, parseTaskFilter, PROJECT_ROOT, testNames } from '../src/tasks.ts';
 import { ToolBox, validateInput } from '../src/tools.ts';
@@ -224,6 +225,17 @@ test('a missing, skipped or failed test is never a pass', () => {
   const line = (name: string, passed: boolean) => JSON.stringify({ name, passed });
   const out = matchOutcomes(['a', 'b', 'c'], 'hidden', [line('a', true), 'noise', '{broken', line('b', false), line('b', true)].join('\n'), false);
   assert.deepEqual(out.map((t) => t.passed), [true, false, false]);
+});
+
+test('tests silenced by a hang are run alone, which can add detail but never a solve', async () => {
+  const first = matchOutcomes(['a', 'b', 'c', 'd'], 'hidden', [JSON.stringify({ name: 'a', passed: true }), JSON.stringify({ name: 'b', passed: false, error: 'wrong' })].join('\n'), true);
+  const asked: string[] = [];
+  const alone = (hangs: string[]) => gradeAlone(first, async (name) => { asked.push(name); return { name, suite: 'hidden', passed: !hangs.includes(name), ...(hangs.includes(name) ? { error: 'Test run timed out' } : {}) }; });
+  assert.deepEqual((await alone(['c'])).map((t) => [t.name, t.passed, t.error]), [['a', true, undefined], ['b', false, 'wrong'], ['c', false, 'Test run timed out'], ['d', true, undefined]]);
+  assert.deepEqual(asked, ['c', 'd']);
+  const passing = await alone([]);
+  assert.deepEqual(passing.map((t) => t.passed), [true, false, false, false]);
+  assert.match(passing[3]!.error!, /Passed when run alone, but the test file as a whole never finished/);
 });
 
 test('classifies outcomes', () => {

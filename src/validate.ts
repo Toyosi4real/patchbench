@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { grade, isProtected } from './grader.ts';
-import { forEachLimit, withTempRoot } from './runner.ts';
+import { forEachLimit } from './limit.ts';
+import { withTempRoot } from './runner.ts';
 import { loadTask, taskDirs } from './tasks.ts';
 import type { Task } from './types.ts';
 import { snapshot } from './workspace.ts';
