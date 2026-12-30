@@ -101,3 +101,24 @@ test('Claude Code trials running side by side are given shares of the spending l
   const budgets = (await fs.readFile(log, 'utf8')).trim().split('\n').map((line) => Number(/--max-budget-usd (\S+)/.exec(line)![1]));
   assert.deepEqual(budgets, [1, 1, 1]);
 });
+
+test('continuing a run repeats only the trials that were not scored', { skip }, async () => {
+  const [task] = await loadTasks(['money-split']);
+  // Both stop at the spending limit: one after writing the solution, one before changing anything.
+  const fake = async (name: string, work: string): Promise<string> => {
+    const binary = path.join(dir, name);
+    await fs.writeFile(binary, `#!/bin/sh\ncat > /dev/null\n${work}\necho '{"is_error":true,"subtype":"error_max_budget_usd","total_cost_usd":0.01}'\n`, { mode: 0o755 });
+    return binary;
+  };
+  const config = parseConfig({ maxCostUsd: 1, trials: 1, concurrency: 1, models: [
+    { id: 'solved-in-time', provider: 'claude-code', model: 'x', binary: await fake('in-time', `cp ${JSON.stringify(path.join(task!.dir, 'solution/src/allocate.mjs'))} src/allocate.mjs`) },
+    { id: 'cut-short', provider: 'claude-code', model: 'x', binary: await fake('cut-short', ':') },
+  ] });
+  const runDir = path.join(dir, 'budget-stops');
+  const first = await runBench('budget-stops', runDir, config, [task!], () => {});
+  assert.deepEqual(first.results.map((r) => [r.modelId, r.outcome, r.stop]).sort(), [['cut-short', 'no_change', 'budget'], ['solved-in-time', 'solved', 'budget']]);
+  const lines: string[] = [];
+  await runBench('budget-stops', runDir, config, [task!], (line) => lines.push(line));
+  assert.match(lines[0]!, /^1 trial to run, 1 already done/);
+  assert.match(lines[1]!, /cut-short/);
+});

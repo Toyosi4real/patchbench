@@ -6,6 +6,7 @@ import { runAgent, SYSTEM_PROMPT } from './agent.ts';
 import { classify, grade, isProtected } from './grader.ts';
 import { Journal, type Manifest, type Trace } from './journal.ts';
 import { Budget } from './pricing.ts';
+import { isScored } from './report.ts';
 import { AnthropicConversation } from './providers/anthropic.ts';
 import { runClaudeCode } from './providers/claude-code.ts';
 import { OpenAICompatibleConversation } from './providers/openai-compatible.ts';
@@ -135,10 +136,11 @@ export async function runBench(
   };
   await journal.open(manifest);
   const attempts = await journal.attempts();
-  const done = new Set((await journal.results()).filter((r) => r.outcome !== 'infra_error' && r.stop !== 'budget').map((r) => r.key));
+  // Exactly the trials the report scores: one that was solved as the budget ran out counts there, so it is not paid for again.
+  const done = new Set((await journal.results()).filter(isScored).map((r) => r.key));
   const jobs = planJobs(config, tasks, done);
   const budget = new Budget(config.maxCostUsd, attempts.reduce((sum, r) => sum + (r.costUsd ?? 0), 0));
-  log(`${jobs.length} trials to run, ${done.size} already done. Spending limit $${config.maxCostUsd.toFixed(2)}.`);
+  log(`${jobs.length} ${jobs.length === 1 ? 'trial' : 'trials'} to run, ${done.size} already done. Spending limit $${config.maxCostUsd.toFixed(2)}.`);
 
   let notStarted = 0;
   await withTempRoot(async (tmpRoot) => {
