@@ -72,6 +72,9 @@ export function buildReport(manifest: Manifest, results: TrialResult[]): Report 
 const percent = (x: number): string => `${Math.round(x * 100)}%`;
 export const dollars = (x: number | null): string => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.01 ? `$${x.toFixed(4)}` : `$${x.toFixed(2)}`);
 
+/** A very small p-value is never shown as 0.000, which would claim certainty. */
+export const pEquals = (p: number): string => (p < 0.001 ? 'p < 0.001' : `p = ${p.toFixed(3)}`);
+
 export function textReport(report: Report): string {
   const rows = [['Model', 'Solve rate', '95% interval', 'Every trial', 'Cost', 'Per solve', 'Median time', 'Excluded']];
   for (const m of [...report.models].sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1))) {
@@ -85,7 +88,7 @@ export function textReport(report: Report): string {
   const lines = rows.map((r) => r.map((cell, i) => cell.padEnd(widths[i]!)).join('  ').trimEnd());
   for (const c of report.comparisons) {
     const sign = c.difference >= 0 ? '+' : '';
-    lines.push(`${c.a} vs ${c.b}: ${sign}${Math.round(c.difference * 100)} points over ${c.tasks} shared tasks, p = ${c.pValue.toFixed(3)}${c.pValue < 0.05 ? '' : ' (no clear difference)'}`);
+    lines.push(`${c.a} vs ${c.b}: ${sign}${Math.round(c.difference * 100)} points over ${c.tasks} shared tasks, ${pEquals(c.pValue)}${c.pValue < 0.05 ? '' : ' (no clear difference)'}`);
   }
   return lines.join('\n');
 }
@@ -106,7 +109,7 @@ export function markdownReport(report: Report): string {
   const out = [`## PatchBench results: ${report.manifest.runId}`, '', `${report.manifest.createdAt.slice(0, 10)}, ${tasks} ${tasks === 1 ? 'task' : 'tasks'}, ${report.manifest.config.trials} ${report.manifest.config.trials === 1 ? 'try' : 'tries'} each. The interval counts tasks, not trials.`];
   if (subjects.length) out.push('', ...table(subjects));
   for (const c of report.comparisons) {
-    out.push('', `- \`${c.a}\` against \`${c.b}\`: ${c.difference >= 0 ? '+' : ''}${Math.round(c.difference * 100)} points over ${c.tasks} shared ${c.tasks === 1 ? 'task' : 'tasks'}, p = ${c.pValue.toFixed(3)}${c.pValue < 0.05 ? '' : ', which is not a clear difference'}.`);
+    out.push('', `- \`${c.a}\` against \`${c.b}\`: ${c.difference >= 0 ? '+' : ''}${Math.round(c.difference * 100)} points over ${c.tasks} shared ${c.tasks === 1 ? 'task' : 'tasks'}, ${pEquals(c.pValue)}${c.pValue < 0.05 ? '' : ', which is not a clear difference'}.`);
   }
   if (controls.length) out.push('', subjects.length ? '<details><summary>Control subjects</summary>' : 'Control subjects, which test the bench itself:', '', ...table(controls), ...(subjects.length ? ['', '</details>'] : []));
   return `${out.join('\n')}\n`;

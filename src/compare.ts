@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Journal, latestAttempts, parseResults, type Manifest } from './journal.ts';
-import { embedJson, isScored } from './report.ts';
+import { embedJson, isScored, pEquals } from './report.ts';
 import { clopperPearson, fisherExact, holm, quantile, signFlipExact, type Interval } from './stats.ts';
 import { PROJECT_ROOT } from './tasks.ts';
 import type { TrialResult } from './types.ts';
@@ -101,7 +101,6 @@ const whole = (x: number): number => Math.round(Math.abs(x) * 100);
 const points = (x: number): string => `${x > 0 ? '+' : x < 0 ? '-' : ''}${whole(x)}`;
 const many = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const pValue = (p: number): string => (p < 0.001 ? '< 0.001' : p.toFixed(3));
-const pEquals = (p: number): string => (p < 0.001 ? 'p < 0.001' : `p = ${p.toFixed(3)}`);
 const dollars = (x: number | null): string => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.1 ? `$${x.toFixed(3)}` : `$${x.toFixed(2)}`);
 const seconds = (x: number | null): string => (x === null ? 'n/a' : `${x.toFixed(1)}s`);
 const list = (items: string[], limit = 4): string => (items.length <= limit ? items.join(', ') : `${items.slice(0, limit).join(', ')} and ${items.length - limit} more`);

@@ -14,7 +14,7 @@ import { Budget, requestCost } from '../src/pricing.ts';
 import { AnthropicConversation } from '../src/providers/anthropic.ts';
 import { claudeCodeArgs, runClaudeCode } from '../src/providers/claude-code.ts';
 import { OpenAICompatibleConversation } from '../src/providers/openai-compatible.ts';
-import { buildReport, embedJson, markdownReport } from '../src/report.ts';
+import { buildReport, embedJson, markdownReport, textReport } from '../src/report.ts';
 import { forEachLimit } from '../src/limit.ts';
 import { planJobs } from '../src/runner.ts';
 import { comparePaired, wilson } from '../src/stats.ts';
@@ -315,6 +315,14 @@ test('the Markdown report lists models best first, with comparisons, and keeps c
   assert.match(text, /^## PatchBench results: nightly\n\n2026-12-26, 2 tasks, 2 tries each\./);
   assert.match(text, /- `weaker` against `strong`: -75 points over 2 shared tasks, p = 0\.500, which is not a clear difference\./);
   assert.ok(text.indexOf('<details><summary>Control subjects</summary>') < text.indexOf('| null |'));
+});
+
+test('a p-value too small to print is given as a bound, not as zero', () => {
+  const tasks = Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, title: `t${i}`, category: '', difficulty: 'hard' as const, hash: '' }));
+  const config = parseConfig({ maxCostUsd: 1, models: [{ ...spec, id: 'a' }, { ...spec, id: 'b' }] });
+  const report = buildReport(manifest({ config, tasks }), tasks.flatMap((t) => [result('a', t.id, 1, 'solved'), result('b', t.id, 1, 'failed')]));
+  assert.equal(report.comparisons[0]!.pValue, 2 / 4096);
+  for (const text of [textReport(report), markdownReport(report)]) { assert.match(text, /, p < 0\.001/); assert.doesNotMatch(text, /0\.000/); }
 });
 
 test('journal survives a crash mid-write, keeps its start date and refuses changed settings', async () => {
