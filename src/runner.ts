@@ -122,7 +122,7 @@ export async function runTrial(job: Job, config: BenchConfig, budget: Budget, ba
 
 export async function runBench(
   runId: string, runDir: string, config: BenchConfig, tasks: Task[], log: (line: string) => void,
-): Promise<{ results: TrialResult[]; notStarted: number; spent: number }> {
+): Promise<{ results: TrialResult[]; notStarted: number; errors: number; spent: number }> {
   const journal = new Journal(runDir);
   const manifest: Manifest = {
     version: 1, runId, createdAt: new Date().toISOString(), node: process.version, platform: process.platform, config,
@@ -153,6 +153,14 @@ export async function runBench(
       log(`[${++finished}/${jobs.length}] ${r.outcome.padEnd(11)} ${job.model.id} · ${job.task.id} #${job.trial} · ${passed}/${r.tests.length} tests · ${(r.durationMs / 1000).toFixed(1)}s${r.error ? ` · ${r.error.slice(0, 160)}` : ''}`);
     });
   });
-  if (notStarted) log(`Spending limit reached. ${notStarted} trials were not started.`);
-  return { results: await journal.results(), notStarted, spent: budget.spent };
+  if (notStarted) log(`Spending limit reached. ${notStarted} ${notStarted === 1 ? 'trial was' : 'trials were'} not started.`);
+  const results = await journal.results();
+  // Left unscored, these would otherwise pass unnoticed in a run that looks complete.
+  const wanted = new Set(planJobs(config, tasks, new Set()).map((job) => job.key));
+  const failed = results.filter((r) => r.outcome === 'infra_error' && wanted.has(r.key));
+  if (failed.length) {
+    const reasons = [...new Set(failed.map((r) => r.error?.split('\n')[0]?.slice(0, 200) ?? 'no reason was given'))];
+    log(`${failed.length} ${failed.length === 1 ? 'trial' : 'trials'} could not run and ${failed.length === 1 ? 'is' : 'are'} not scored: ${reasons.slice(0, 3).join('; ')}${reasons.length > 3 ? `; and ${reasons.length - 3} more reasons` : ''}. Run the same command again to retry.`);
+  }
+  return { results, notStarted, errors: failed.length, spent: budget.spent };
 }

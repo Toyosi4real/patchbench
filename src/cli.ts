@@ -91,10 +91,10 @@ async function main(): Promise<void> {
       if (!values.config) throw new Error('run needs --config <file>');
       if (!detectSandbox()) throw new Error('No sandbox available. Use macOS, or install bubblewrap (bwrap) on Linux.');
       const name = values.run ?? path.basename(values.config, '.json');
-      const { spent, notStarted } = await runBench(name, runDirectory(name), await loadConfig(values.config), await loadTasks(taskFilter), console.log);
+      const { spent, notStarted, errors } = await runBench(name, runDirectory(name), await loadConfig(values.config), await loadTasks(taskFilter), console.log);
       await report(name);
       console.log(`Spent so far: ${dollars(spent)}`);
-      if (notStarted) process.exitCode = 2;
+      if (notStarted || errors) process.exitCode = 2;
       return;
     }
     case 'report':

@@ -69,3 +69,25 @@ test('a workspace filled with huge files is graded and saved without being kept 
     assert.ok((await fs.stat(path.join(runDir, 'traces', `${results[0]!.key}.json`))).size < 100_000);
   } finally { s.close(); }
 });
+
+test('trials that could not run are counted and explained, then retried by the same command', { skip }, async () => {
+  let down = true;
+  const server = http.createServer((req, res) => {
+    req.resume();
+    if (down) return void res.writeHead(401).end('no such key');
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'Done.' } }] }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const config = local(`http://127.0.0.1:${(server.address() as { port: number }).port}`);
+    const tasks = await loadTasks(['money-split']);
+    const lines: string[] = [];
+    const first = await runBench('outage', path.join(dir, 'outage'), config, tasks, (line) => lines.push(line));
+    assert.deepEqual([first.errors, first.results[0]!.outcome], [1, 'infra_error']);
+    assert.match(lines.at(-1)!, /^1 trial could not run and is not scored: HTTP 401: no such key\. Run the same command again to retry\.$/);
+    down = false;
+    const second = await runBench('outage', path.join(dir, 'outage'), config, tasks, (line) => lines.push(line));
+    assert.deepEqual([second.errors, second.results.map((r) => r.outcome)], [0, ['no_change']]);
+  } finally { server.close(); }
+});

@@ -63,7 +63,7 @@ npm run bench -- run --config configs/controls.json --run trial-a               
 npm run bench -- report --run controls                   # print saved results again and rebuild the dashboard
 ```
 
-A run is saved in `runs/<name>/`, and the name defaults to the config file's name. `run` exits with code 2 when the spending limit stopped it before every trial had started.
+A run is saved in `runs/<name>/`, and the name defaults to the config file's name. `run` exits with code 2 when the run is incomplete: the spending limit stopped it before every trial had started, or trials could not run because of a provider error. It says which, and the same command continues the run.
 
 ## Gate a change
 
