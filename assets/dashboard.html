@@ -22,6 +22,7 @@ button, summary { font: inherit; color: inherit; cursor: pointer; } :focus-visib
 .bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 24px; align-items: center; color: #b9c6e8; font-size: 15px; } .bar b { font: 800 20px Red Hat Display, sans-serif; letter-spacing: -.03em; color: #fff; display: inline-flex; align-items: center; gap: 11px; } .bar svg { width: 26px; }
 .lead { display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1fr); gap: clamp(36px, 6vw, 88px); align-items: center; padding-top: 58px; }
 .hero h1 { font-size: clamp(36px, 4.7vw, 64px); font-weight: 800; line-height: 1; letter-spacing: -.045em; overflow-wrap: break-word; } .hero h1 + p { margin: 22px 0 36px; font-size: 18px; color: #cbd6f3; max-width: 46ch; }
+.unfinished { margin: -14px 0 32px; padding: 13px 17px; max-width: 50ch; border-radius: 10px; background: rgb(255 255 255 / .1); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); color: #fff; font-size: 15px; } .unfinished[hidden] { display: none; }
 .kpis { display: grid; gap: 20px; } .kpis div { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 0 20px; align-items: center; border-top: 1px solid rgb(255 255 255 / .18); padding-top: 18px; } .kpis dt { grid-column: 2; font-weight: 600; overflow-wrap: anywhere; } .kpis .big { grid-row: 1 / 3; font-size: 52px; font-weight: 800; line-height: 1; letter-spacing: -.05em; font-variant-numeric: tabular-nums; } .kpis dd:last-child { color: #b9c6e8; font-size: 15px; }
 
 .wall { width: 100%; border-collapse: separate; border-spacing: 0 3px; } .wall th { font-weight: 500; text-align: left; padding: 0 14px 0 0; } .wall thead th { font-size: 14px; color: #b9c6e8; padding-bottom: 8px; vertical-align: bottom; overflow-wrap: break-word; } .wall tbody th { font-size: 15px; line-height: 1.25; } .wall tbody th small { display: block; font-weight: 400; font-size: 13px; color: #93a5d2; } .wall td { padding: 0; min-width: 88px; } @media (min-width: 901px) { .wall.few td { min-width: 136px; } }
@@ -54,7 +55,7 @@ pre { background: var(--sunken); border-radius: 10px; padding: 14px 16px; margin
 <header class="hero band">
   <div class="bar"><b><svg viewBox="0 0 26 26" aria-hidden="true"><g fill="#a9c1ff"><rect width="11" height="11" rx="3"/><rect x="15" width="11" height="11" rx="3"/><rect y="15" width="11" height="11" rx="3"/></g><rect x="16.200" y="16.200" width="8.600" height="8.600" rx="2" fill="none" stroke="#ff5c96" stroke-width="2.400"/></svg>PatchBench</b><span id="subtitle"></span></div>
   <div class="lead">
-    <div><h1 id="finding"></h1><p id="explain"></p><dl class="kpis" id="kpis"></dl></div>
+    <div><h1 id="finding"></h1><p id="explain"></p><p class="unfinished" id="unfinished" hidden></p><dl class="kpis" id="kpis"></dl></div>
     <div><div class="scroll"><table class="wall" id="wall"></table></div><p class="legend" id="legend"></p></div>
   </div>
 </header>
@@ -157,9 +158,11 @@ function change(c, open) {
 function finding(models) {
   const [best, second] = models;
   if (!best || best.rate === null) return 'No trial could be scored';
-  const perfect = models.filter((m) => m.tasksSeen > 0 && m.tasksAlways === m.tasksSeen);
-  if (perfect.length > 1) return `${perfect.length} models solved every task, every time`;
-  if (perfect.length === 1) return `${short(best.id)} solved every task, every time`;
+  const soFar = data.unfinished ? ', so far' : '';
+  // Every task has to have been tried: a run cut short after one good trial has not shown this.
+  const perfect = models.filter((m) => m.tasksAlways === data.manifest.tasks.length);
+  if (perfect.length > 1) return `${perfect.length} models solved every task, every time${soFar}`;
+  if (perfect.length === 1) return `${short(perfect[0].id)} solved every task, every time${soFar}`;
   const test = second && data.comparisons.find((c) => [c.a, c.b].includes(best.id) && [c.a, c.b].includes(second.id));
   if (!second) return `${short(best.id)} solved ${pct(best.rate)} of its trials`;
   return test && test.pValue < 0.05 ? `${short(best.id)} is ahead, solving ${pct(best.rate)}` : 'No clear winner yet';
@@ -173,7 +176,9 @@ function render() {
   const missed = tasks.filter((t) => missesOf(t) > 0).length;
 
   $('finding').textContent = finding(models);
-  $('explain').textContent = missed === 0 ? `Nobody missed any of the ${many(tasks.length, 'task')}. Harder tasks are needed to tell these models apart.` : `${missed === tasks.length ? 'Every task was missed at least once.' : `Every miss came from ${missed} of ${many(tasks.length, 'task')}.`} Select a row to read what the model did.`;
+  $('unfinished').textContent = data.unfinished ?? '';
+  $('unfinished').hidden = !data.unfinished;
+  $('explain').textContent = data.unfinished && missed === 0 ? 'Nothing was missed in the trials scored so far. Select a row to read what the model did.' : missed === 0 ? `Nobody missed any of the ${many(tasks.length, 'task')}. Harder tasks are needed to tell these models apart.` : `${missed === tasks.length ? 'Every task was missed at least once.' : `Every miss came from ${missed} of ${many(tasks.length, 'task')}.`} Select a row to read what the model did.`;
   $('kpis').replaceChildren(...models.map((m) => el('div', {}, el('dd', { class: 'big' }, pct(m.rate)), el('dt', {}, short(m.id)), el('dd', {}, `${m.solved} of ${many(m.scored, 'trial')} solved${m.costPerSolve === null ? '' : `, ${usd(m.costPerSolve)} per solve`}`))));
 
   $('wall').className = models.length < 3 ? 'wall few' : 'wall';

@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { compareRuns, loadSide, writeCompareDashboard } from '../src/compare.ts';
 import { parseConfig } from '../src/config.ts';
 import { Journal, type Manifest } from '../src/journal.ts';
-import { buildReport, writeDashboard } from '../src/report.ts';
+import { buildReport, markdownReport, textReport, writeDashboard } from '../src/report.ts';
 import { PROJECT_ROOT } from '../src/tasks.ts';
 import { zeroUsage, type Outcome, type TrialResult } from '../src/types.ts';
 import type { FileChange } from '../src/workspace.ts';
@@ -43,6 +43,7 @@ test('the dashboard shows the scores, the wall of trials and the comparison, and
     trial('lab-swift', task, n, task === 'tricky' && n === 2 ? 'partial' : 'solved'), trial('lab-steady', task, n, 'solved'), trial('null', task, n, 'no_change', { costUsd: null }),
   ])));
   assert.equal(page.byId('finding').textContent, 'lab\u2011steady solved every task, every time');
+  assert.ok(page.byId('unfinished').hidden);
   assert.match(page.byId('subtitle').textContent, /^nightly, .*2026/);
   // The task that was missed comes first, and the best model is the first column.
   assert.deepEqual(rows(page, 'wall').map((r) => r[0]), ['', 'Task trickyhard', 'Task easy-onehard']);
@@ -72,6 +73,19 @@ test('selecting a result opens its trials at the first miss, with model output s
   assert.deepEqual(second!.all('div').filter((d) => /^ln /.test(d.className)).map((d) => [d.className, d.textContent]), [['ln same', '1 one'], ['ln del', '2−two'], ['ln add', `2+${HOSTILE}`], ['ln same', '3 three']]);
   page.byId('close').fire('click');
   assert.ok(!page.byId('detail').shown);
+});
+
+test('a run that was cut short says so, and is not credited with tasks nobody tried', async () => {
+  const page = await dashboard('cut-short', [trial('lab-swift', 'tricky', 1, 'solved'), trial('lab-steady', 'tricky', 1, 'infra_error', { stop: 'infra_error', tests: [] })]);
+  assert.equal(page.byId('unfinished').textContent, 'This run is not finished: 1 of 12 planned trials have a score, with 10 not run yet and 1 that could not be scored. Run the same command again to complete it.');
+  assert.ok(!page.byId('unfinished').hidden);
+  assert.doesNotMatch(page.byId('finding').textContent, /every task/);
+  assert.match(page.byId('explain').textContent, /^Nothing was missed in the trials scored so far/);
+  const half = await dashboard('half', ['easy-one', 'tricky'].map((task) => trial('lab-swift', task, 1, 'solved')));
+  assert.match(half.byId('finding').textContent, /solved every task, every time, so far$/);
+  const journal = new Journal(path.join(dir, 'cut-short'));
+  const report = buildReport(await journal.manifest(), await journal.results());
+  for (const text of [textReport(report), markdownReport(report)]) assert.match(text, /not finished: 1 of 12 planned/);
 });
 
 test('the dashboard still draws when nothing was scored, and when there are only controls', async () => {

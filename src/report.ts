@@ -28,6 +28,8 @@ export interface Report {
   models: ModelSummary[];
   comparisons: ({ a: string; b: string } & PairedComparison)[];
   results: TrialResult[];
+  /** How much of the planned run has a score. Until all of it has, a perfect rate may only mean the rest is missing. */
+  progress: { planned: number; scored: number; notRun: number; notScored: number };
 }
 
 /** Trials the bench cut short or could not run say nothing about the model. */
@@ -66,11 +68,22 @@ export function buildReport(manifest: Manifest, results: TrialResult[]): Report 
     const result = comparePaired(taskRates(results, a.id), taskRates(results, b.id));
     return result ? [{ a: a.id, b: b.id, ...result }] : [];
   }));
-  return { manifest, models, comparisons, results };
+  const byKey = new Map(results.map((r) => [r.key, r]));
+  const { trials } = manifest.config;
+  const plan = manifest.config.models.flatMap((m) => manifest.tasks.flatMap((t) => Array.from({ length: trials }, (_, i) => byKey.get(`${m.id}__${t.id}__${i + 1}`))));
+  const scored = plan.filter((r) => r && isScored(r)).length, notRun = plan.filter((r) => !r).length;
+  return { manifest, models, comparisons, results, progress: { planned: plan.length, scored, notRun, notScored: plan.length - scored - notRun } };
 }
 
 const percent = (x: number): string => `${Math.round(x * 100)}%`;
 export const dollars = (x: number | null): string => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.01 ? `$${x.toFixed(4)}` : `$${x.toFixed(2)}`);
+
+/** One sentence for a run that is not finished, or null. */
+export function unfinished({ progress: { planned, scored, notRun, notScored } }: Report): string | null {
+  if (scored === planned) return null;
+  const parts = [notRun ? `${notRun} not run yet` : '', notScored ? `${notScored} that could not be scored` : ''].filter(Boolean);
+  return `This run is not finished: ${scored} of ${planned} planned trials have a score, with ${parts.join(' and ')}. Run the same command again to complete it.`;
+}
 
 /** A very small p-value is never shown as 0.000, which would claim certainty. */
 export const pEquals = (p: number): string => (p < 0.001 ? 'p < 0.001' : `p = ${p.toFixed(3)}`);
@@ -90,6 +103,8 @@ export function textReport(report: Report): string {
     const sign = c.difference >= 0 ? '+' : '';
     lines.push(`${c.a} vs ${c.b}: ${sign}${Math.round(c.difference * 100)} points over ${c.tasks} shared tasks, ${pEquals(c.pValue)}${c.pValue < 0.05 ? '' : ' (no clear difference)'}`);
   }
+  const missing = unfinished(report);
+  if (missing) lines.push('', missing);
   return lines.join('\n');
 }
 
@@ -107,6 +122,8 @@ export function markdownReport(report: Report): string {
   ];
   const subjects = report.models.filter((m) => m.harness !== 'control'), controls = report.models.filter((m) => m.harness === 'control');
   const out = [`## PatchBench results: ${report.manifest.runId}`, '', `${report.manifest.createdAt.slice(0, 10)}, ${tasks} ${tasks === 1 ? 'task' : 'tasks'}, ${report.manifest.config.trials} ${report.manifest.config.trials === 1 ? 'try' : 'tries'} each. The interval counts tasks, not trials.`];
+  const missing = unfinished(report);
+  if (missing) out.push('', `**${missing}**`);
   if (subjects.length) out.push('', ...table(subjects));
   for (const c of report.comparisons) {
     out.push('', `- \`${c.a}\` against \`${c.b}\`: ${c.difference >= 0 ? '+' : ''}${Math.round(c.difference * 100)} points over ${c.tasks} shared ${c.tasks === 1 ? 'task' : 'tasks'}, ${pEquals(c.pValue)}${c.pValue < 0.05 ? '' : ', which is not a clear difference'}.`);
@@ -130,6 +147,6 @@ export async function writeDashboard(journal: Journal, report: Report): Promise<
   const font = async (name: string): Promise<string> => `data:font/woff2;base64,${await fs.readFile(path.join(PROJECT_ROOT, `assets/fonts/red-hat-${name}-latin-wght-normal.woff2`), 'base64')}`;
   const [display, text] = await Promise.all([font('display'), font('text')]);
   const file = path.join(journal.dir, 'report.html');
-  await fs.writeFile(file, template.replace('__DISPLAY_FONT__', display).replace('__TEXT_FONT__', text).replace('"__DATA__"', () => embedJson({ ...report, traces })));
+  await fs.writeFile(file, template.replace('__DISPLAY_FONT__', display).replace('__TEXT_FONT__', text).replace('"__DATA__"', () => embedJson({ ...report, unfinished: unfinished(report), traces })));
   return file;
 }
