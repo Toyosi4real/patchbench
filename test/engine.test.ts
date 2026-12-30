@@ -306,6 +306,17 @@ test('jobs are complete, repeatable and skip finished work', async () => {
   assert.equal(peak, 2);
 });
 
+test('after one failure no further work is started, and work in progress is waited for', async () => {
+  const started: number[] = [], finished: number[] = [];
+  await assert.rejects(forEachLimit([1, 2, 3, 4, 5, 6], 2, async (n) => {
+    started.push(n);
+    await new Promise((r) => setTimeout(r, n === 1 ? 2 : 20));
+    if (n === 1) throw new Error('disk full');
+    finished.push(n);
+  }), /disk full/);
+  assert.deepEqual([started, finished], [[1, 2], [2]]);
+});
+
 test('--tasks ignores spaces and empty entries', () => {
   assert.equal(parseTaskFilter(undefined), undefined);
   assert.deepEqual(parseTaskFilter('money-split, csv-stream,'), ['money-split', 'csv-stream']);
