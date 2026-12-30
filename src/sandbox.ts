@@ -34,8 +34,12 @@ export function detectSandbox(): SandboxKind | null {
 const real = (p: string): string => (existsSync(p) ? realpathSync(p) : path.resolve(p));
 const nodeBinary = realpathSync(process.execPath);
 
-/** Holds files that are nobody's business: every user's folders, other disks and the temporary folders. */
-const PRIVATE = [os.homedir(), '/Users', '/Volumes', os.tmpdir(), '/tmp', '/var/tmp'];
+/**
+ * Holds files that are nobody's business: every user's folders, other disks, the temporary folders and what
+ * Homebrew's services store, such as databases. /var/folders is where macOS gives each user a temporary folder
+ * and app caches; TMPDIR names only the first, and only when nobody has pointed it elsewhere.
+ */
+const PRIVATE = [os.homedir(), '/Users', '/Volumes', os.tmpdir(), '/tmp', '/var/tmp', ...(process.platform === 'darwin' ? ['/var/folders', '/opt/homebrew/var', '/usr/local/var'] : [])];
 
 /**
  * What a command needs to read to start Node: normally the folder it is installed in.

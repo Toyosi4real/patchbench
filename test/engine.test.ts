@@ -485,7 +485,7 @@ test('a task with a broken task.json is refused by name, and its hash follows it
   const good = { title: 'Sample', category: 'parsing', difficulty: 'hard' };
   assert.deepEqual((await load(JSON.stringify(good))).map((t) => [t.id, t.title, t.difficulty]), [['sample', 'Sample', 'hard']]);
   // Looking at the task in Finder is not an edit; changing a file is.
-  const [{ hash }] = await load(JSON.stringify(good)) as [{ hash: string }];
+  const { hash } = (await load(JSON.stringify(good)))[0]!;
   await fs.writeFile(path.join(task, 'workspace/.DS_Store'), 'x');
   assert.equal((await loadTasks(undefined, root))[0]!.hash, hash);
   await fs.writeFile(path.join(task, 'workspace/new.mjs'), 'x');

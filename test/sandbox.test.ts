@@ -58,8 +58,8 @@ test('cannot read temporary folders, where another run keeps its trials', { skip
   } finally { await fs.rm(other, { recursive: true, force: true }); }
 });
 
-test('cannot read shared folders or other disks', { skip: process.platform !== 'darwin' && 'macOS only' }, async () => {
-  for (const command of ['ls /Users/Shared', 'ls /Users', 'ls /Volumes']) {
+test('cannot read shared folders, app caches or other disks', { skip: process.platform !== 'darwin' && 'macOS only' }, async () => {
+  for (const command of ['ls /Users/Shared', 'ls /Users', 'ls /Volumes', 'ls /var/folders/', `ls ${execFileSync('/usr/bin/getconf', ['DARWIN_USER_CACHE_DIR'], { encoding: 'utf8' }).trim()}`]) {
     const r = await sh(command);
     assert.notEqual(r.code, 0, command);
     assert.match(r.output, /not permitted/, command);
