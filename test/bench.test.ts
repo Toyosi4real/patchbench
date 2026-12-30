@@ -146,11 +146,29 @@ test('validate reports every task in order, including one that cannot be loaded'
   assert.match(lines[1]!, /task\.json is missing or not valid JSON/);
   assert.equal(lines[2], 'ok   b-fair (2 visible, 7 hidden tests)');
   assert.match(lines[3]!, /^BAD {2}c-unsolved \(2 visible, 7 hidden tests\)$/);
-  assert.match(lines[4]!, /solution fails "/);
+  assert.match(lines.slice(4).join('\n'), /solution fails "/);
   assert.equal(lines.at(-1), '\n2 of 3 tasks have problems.');
 
   lines.length = 0;
   assert.equal(await validateAll(['b-fair'], root, (line) => lines.push(line)), 0);
   assert.match(lines.at(-1)!, /The task is fair/);
   await assert.rejects(validateAll(['nope'], root, () => {}), /Unknown task: nope\. Available tasks: a-unreadable, b-fair, c-unsolved/);
+});
+
+test('validate catches a solution folder the grader would not use as written', { skip }, async () => {
+  const root = await taskSet('tasks-solutions', {
+    'extra-copy': (task) => fs.copyFile(path.join(task, 'workspace/package.json'), path.join(task, 'solution/package.json')),
+    'fixed-tests': async (task) => { await fs.mkdir(path.join(task, 'solution/test')); await fs.writeFile(path.join(task, 'solution/test/visible.test.mjs'), ''); },
+    'no-prompt': (task) => fs.writeFile(path.join(task, 'prompt.md'), '  \n'),
+    'no-solution': (task) => fs.rm(path.join(task, 'solution/src/allocate.mjs')),
+    'unchanged-file': async (task) => { for (const side of ['workspace', 'solution']) await fs.writeFile(path.join(task, side, 'src/notes.mjs'), '// notes\n'); },
+  });
+  const lines: string[] = [];
+  assert.equal(await validateAll(undefined, root, (line) => lines.push(line)), 5);
+  const text = lines.join('\n');
+  assert.match(text, /BAD {2}extra-copy .*\n +solution\/package\.json is never used/);
+  assert.match(text, /BAD {2}fixed-tests .*\n +solution\/test\/visible\.test\.mjs is never used/);
+  assert.match(text, /BAD {2}no-prompt\n .*prompt\.md is missing or empty/);
+  assert.match(text, /BAD {2}no-solution .*\n +solution\/ holds no files/);
+  assert.match(text, /BAD {2}unchanged-file .*\n +solution\/src\/notes\.mjs is the same as the starting code/);
 });

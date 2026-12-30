@@ -30,7 +30,8 @@ export async function loadTask(dir: string): Promise<Task> {
   }
   if (!DIFFICULTIES.includes(raw!.difficulty as Task['difficulty'])) throw new Error(`${metaFile}: difficulty must be one of ${DIFFICULTIES.join(', ')}`);
   const meta = { title: raw!.title as string, category: raw!.category as string, difficulty: raw!.difficulty as Task['difficulty'] };
-  const prompt = (await fs.readFile(path.join(dir, 'prompt.md'), 'utf8')).trim();
+  const prompt = (await fs.readFile(path.join(dir, 'prompt.md'), 'utf8').catch(() => '')).trim();
+  if (!prompt) throw new Error(`${path.join(dir, 'prompt.md')} is missing or empty: it is the request the model is given`);
   const namesIn = async (file: string): Promise<string[]> => {
     const source = await fs.readFile(path.join(dir, file), 'utf8');
     try { return testNames(source); } catch (error) { throw new Error(`${path.join(dir, file)}: ${(error as Error).message}`); }

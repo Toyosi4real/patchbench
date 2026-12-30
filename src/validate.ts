@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { grade } from './grader.ts';
+import { grade, isProtected } from './grader.ts';
 import { forEachLimit, withTempRoot } from './runner.ts';
 import { loadTask, taskDirs } from './tasks.ts';
 import type { Task } from './types.ts';
@@ -12,6 +12,12 @@ export async function validateTask(task: Task, tmpRoot: string): Promise<Validat
   const problems: string[] = [];
   const start = await snapshot(path.join(task.dir, 'workspace'));
   const solution = await snapshot(path.join(task.dir, 'solution'));
+  // Mistakes in the solution folder that the grader would pass over in silence.
+  if (!solution.size) problems.push('solution/ holds no files');
+  for (const [file, content] of solution) {
+    if (isProtected(file)) problems.push(`solution/${file} is never used: tests and package.json always come from workspace/ and hidden/`);
+    else if (start.get(file) === content) problems.push(`solution/${file} is the same as the starting code, so it is not part of the fix`);
+  }
   const before = await grade(task, start, tmpRoot, tmpRoot);
   const after = await grade(task, new Map([...start, ...solution]), tmpRoot, tmpRoot);
   for (const t of after) if (!t.passed) problems.push(`solution fails "${t.name}": ${t.error ?? ''}`);
