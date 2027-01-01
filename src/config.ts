@@ -39,7 +39,8 @@ export function parseConfig(raw: unknown): BenchConfig {
   const ids = new Set<string>();
   for (const [index, m] of (Array.isArray(config.models) ? config.models : []).entries()) {
     if (!isRecord(m)) { problems.push(`models[${index}] must be an object with id, provider and model`); continue; }
-    if (!/^[\w.-]+$/.test(m.id ?? '')) problems.push(`model id "${m.id}" may only use letters, digits, dot, dash and underscore`);
+    // A number would pass the pattern, and its results would then be taken for damaged ones and paid for again.
+    if (typeof m.id !== 'string' || !/^[\w.-]+$/.test(m.id)) problems.push(`model id ${typeof m.id === 'string' ? `"${m.id}"` : `${JSON.stringify(m.id)} must be text, and`} may only use letters, digits, dot, dash and underscore`);
     if (ids.has(m.id)) problems.push(`duplicate model id "${m.id}"`);
     ids.add(m.id);
     for (const key of unknownKeys(m, MODEL_KEYS)) problems.push(`${m.id}: unknown setting "${key}"`);

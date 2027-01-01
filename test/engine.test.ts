@@ -483,6 +483,7 @@ test('config rejects unsafe or ambiguous settings', () => {
   assert.throws(parse({ models: [spec, spec] }), /duplicate/);
   assert.throws(parse({ models: [{ ...spec, pricing: undefined }] }), /pricing/);
   assert.throws(parse({ models: [{ ...spec, id: '../x' }] }), /may only use/);
+  assert.throws(parse({ models: [{ ...spec, id: 56 }] }), /model id 56 must be text, and may only use/);
   assert.throws(parse({ trials: 0 }), /trials/);
   assert.throws(parse({ models: [{ ...spec, pricing: { input: 1, output: -10 } }] }), /pricing output/);
   assert.throws(parse({ models: [{ ...spec, pricing: { input: '1', output: 10 } }] }), /pricing input/);
