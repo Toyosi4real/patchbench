@@ -1,3 +1,5 @@
+import http from 'node:http';
+import https from 'node:https';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { TOOLS } from '../tools.ts';
 import { ProviderError, type Conversation, type ModelSpec, type ModelTurn, type ToolCall, type ToolResult } from '../types.ts';
@@ -12,6 +14,23 @@ interface WireResponse {
 }
 
 const MAX_ATTEMPTS = 5;
+
+interface Reply { status: number; retryAfter: string | undefined; text: string }
+
+/**
+ * Not fetch, which gives up when a reply takes more than five minutes to begin. A large local model can take
+ * longer than that, and trying again only starts it over. Here the trial's own time limit is the only one.
+ */
+function post(url: string, headers: Record<string, string>, body: string, signal: AbortSignal): Promise<Reply> {
+  return new Promise((resolve, reject) => {
+    const { request } = url.startsWith('https:') ? https : http;
+    request(url, { method: 'POST', headers: { ...headers, 'content-length': Buffer.byteLength(body) }, signal }, (response) => {
+      let text = '';
+      response.setEncoding('utf8').on('data', (chunk: string) => { text += chunk; }).on('error', reject)
+        .on('end', () => resolve({ status: response.statusCode!, retryAfter: response.headers['retry-after'], text }));
+    }).on('error', reject).end(body);
+  });
+}
 
 export function parseToolCall(call: WireToolCall): ToolCall {
   try {
@@ -63,26 +82,24 @@ export class OpenAICompatibleConversation implements Conversation {
 
   async #post(body: unknown, signal: AbortSignal): Promise<WireResponse> {
     const key = this.#key;
+    const text = JSON.stringify(body);
     for (let attempt = 1; ; attempt++) {
       let failure: string;
       let retryAfterMs = 0;
       try {
-        const response = await fetch(`${this.#spec.baseUrl!.replace(/\/$/, '')}/chat/completions`, {
-          method: 'POST', signal, body: JSON.stringify(body),
-          headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
-        });
-        let status = response.status;
-        if (response.ok) {
-          const reply = await response.json() as WireResponse;
+        const response = await post(`${this.#spec.baseUrl!.replace(/\/$/, '')}/chat/completions`, { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) }, text, signal);
+        let { status } = response;
+        if (status >= 200 && status < 300) {
+          const reply = JSON.parse(response.text) as WireResponse;
           if (!reply.error || reply.choices?.length) return reply;
           const detail = typeof reply.error === 'string' ? { message: reply.error } : reply.error;
           status = Number(detail.code) || 502;
           failure = `The server reported an error${Number(detail.code) ? ` (${detail.code})` : ''}: ${String(detail.message ?? JSON.stringify(detail)).slice(0, 400)}`;
         } else {
-          failure = `HTTP ${status}: ${(await response.text()).slice(0, 400)}`;
+          failure = `HTTP ${status}: ${response.text.slice(0, 400)}`;
         }
         if (status !== 429 && status !== 408 && status < 500) throw new FatalError(failure);
-        retryAfterMs = Number(response.headers.get('retry-after') ?? 0) * 1000 || 0;
+        retryAfterMs = Number(response.retryAfter ?? 0) * 1000 || 0;
       } catch (error) {
         if (error instanceof FatalError || signal.aborted) throw error;
         failure = error instanceof Error ? error.message : String(error);
