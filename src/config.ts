@@ -41,8 +41,10 @@ export function parseConfig(raw: unknown): BenchConfig {
     if (!isRecord(m)) { problems.push(`models[${index}] must be an object with id, provider and model`); continue; }
     // A number would pass the pattern, and its results would then be taken for damaged ones and paid for again.
     if (typeof m.id !== 'string' || !/^[\w.-]+$/.test(m.id)) problems.push(`model id ${typeof m.id === 'string' ? `"${m.id}"` : `${JSON.stringify(m.id)} must be text, and`} may only use letters, digits, dot, dash and underscore`);
-    if (ids.has(m.id)) problems.push(`duplicate model id "${m.id}"`);
-    ids.add(m.id);
+    // Traces are files named after the model, and most Macs do not tell "A" from "a" in a file name.
+    const name = String(m.id).toLowerCase();
+    if (ids.has(name)) problems.push(`duplicate model id "${m.id}"${config.models.filter((x) => x?.id === m.id).length > 1 ? '' : ': it differs from another only in capital letters, and their saved files would overwrite each other'}`);
+    ids.add(name);
     for (const key of unknownKeys(m, MODEL_KEYS)) problems.push(`${m.id}: unknown setting "${key}"`);
     if (m.effort !== undefined && !EFFORTS.includes(m.effort)) problems.push(`${m.id}: effort must be one of ${EFFORTS.join(', ')}`);
     if (typeof m.model !== 'string' || !m.model) problems.push(`${m.id}: model is required, as text`);

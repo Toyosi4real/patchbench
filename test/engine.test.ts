@@ -480,7 +480,8 @@ test('config rejects unsafe or ambiguous settings', () => {
   const parse = (over: object) => () => parseConfig({ maxCostUsd: 1, models: [spec], ...over });
   assert.doesNotThrow(parse({}));
   assert.throws(parse({ maxCostUsd: undefined }), /maxCostUsd/);
-  assert.throws(parse({ models: [spec, spec] }), /duplicate/);
+  assert.throws(parse({ models: [spec, spec] }), /duplicate model id "m"$/);
+  assert.throws(parse({ models: [spec, { ...spec, id: 'M' }] }), /duplicate model id "M": it differs from another only in capital letters/);
   assert.throws(parse({ models: [{ ...spec, pricing: undefined }] }), /pricing/);
   assert.throws(parse({ models: [{ ...spec, id: '../x' }] }), /may only use/);
   assert.throws(parse({ models: [{ ...spec, id: 56 }] }), /model id 56 must be text, and may only use/);
