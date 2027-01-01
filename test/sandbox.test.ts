@@ -288,4 +288,12 @@ test('an interrupted bench stops its commands and removes its folders', { skip }
     assert.match(stderr, /Interrupted/);
     assert.deepEqual(await fs.readdir(tmp), []);
   }
+
+  // An error nobody handled ends the process without any of its clean-up steps being reached.
+  const tmp = path.join(root, 'crashed');
+  await fs.mkdir(tmp);
+  const crash = `process.argv = [process.argv[0], 'validate', '--repeat', '9']; await import(${JSON.stringify(path.join(PROJECT_ROOT, 'src/cli.ts'))}); const { readdirSync } = await import('node:fs'); setInterval(() => { if (readdirSync(${JSON.stringify(tmp)}).length) throw new Error('unexpected'); }, 200); setTimeout(() => process.exit(9), 20_000);`;
+  const cli = spawn(process.execPath, ['--input-type=module', '-e', crash], { env: { ...process.env, TMPDIR: tmp }, stdio: 'ignore' });
+  assert.equal(await new Promise((resolve) => cli.on('close', resolve)), 1);
+  assert.deepEqual(await fs.readdir(tmp), []);
 });
