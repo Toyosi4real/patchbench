@@ -11,6 +11,7 @@ import type { Manifest } from '../src/journal.ts';
 import { fisherExact } from '../src/stats.ts';
 import { PROJECT_ROOT } from '../src/tasks.ts';
 import { zeroUsage, type BenchConfig, type TrialResult } from '../src/types.ts';
+import { openPage } from './page.ts';
 
 let dir: string;
 before(async () => { dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'patchbench-compare-'))); });
@@ -105,6 +106,16 @@ test('tasks that cannot be paired are left out, with the reason', () => {
 
   const none = compareRuns(run('before', { a: [3, 3, 'v1'] }), run('after', { a: [3, 3, 'v2'] }));
   assert.deepEqual([none.verdict, none.pairs[0]!.overall, exitCode(none)], ['incomparable', null, 2]);
+});
+
+test('a strict p-value is never described as 100% confidence', async () => {
+  for (const [alpha, shown] of [[0.05, '95%'], [0.1, '90%'], [0.025, '97.5%'], [0.001, '99.9%'], [0.0001, '99.99%']] as const) {
+    const report = compareRuns(run('before', each(6, [3, 3])), run('after', each(6, [2, 3])), { alpha });
+    assert.ok(textCompare(report).includes(`(${shown} interval `), shown);
+    assert.ok(report.method.some((m) => m.includes(`holds at ${shown} confidence`)), shown);
+    const page = openPage(await fs.readFile(await writeCompareDashboard(report, path.join(dir, 'strict.html')), 'utf8'));
+    assert.ok(page.byId('size-text').textContent.includes(`rule out at ${shown} confidence`), shown);
+  }
 });
 
 test('a trial that could not run does not hide or change what the scored trials cost', () => {

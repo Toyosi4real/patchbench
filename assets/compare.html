@@ -154,7 +154,7 @@ function render() {
 
   const cut = -data.options.clearWithin / 100;
   $('size-title').textContent = !o ? 'Nothing to measure' : o.interval.low >= cut ? `Any drop is under ${Math.round(Math.abs(Math.min(0, o.interval.low)) * 100) + 1} points` : o.interval.high < 0 ? `A drop of at least ${Math.round(-o.interval.high * 100)} points` : `Anything from ${signed(o.interval.low)} to ${signed(o.interval.high)} points is possible`;
-  $('size-text').textContent = `The dot is the measured change in solve rate. The band is every change these trials cannot rule out at ${Math.round((1 - data.options.alpha) * 100)}% confidence. An all-clear needs the band to stay right of the dashed line, ${data.options.clearWithin} points down.`;
+  $('size-text').textContent = `The dot is the measured change in solve rate. The band is every change these trials cannot rule out at ${Number(((1 - data.options.alpha) * 100).toPrecision(data.options.alpha < 0.01 ? 6 : 3))}% confidence. An all-clear needs the band to stay right of the dashed line, ${data.options.clearWithin} points down.`;
   const place = (v) => (v + 1) * 50;
   $('size').replaceChildren(...(o ? [el('div', {}, el('div', { class: 'name' }, el('span', {}, 'Candidate worse'), el('span', {}, 'Candidate better')),
     withTip(el('div', { class: 'track', tabIndex: 0 }, at('zero', 50), at('limit', place(cut)), at('range', place(o.interval.low), place(o.interval.high) - place(o.interval.low)), at('dot', place(o.difference))), `${signed(o.difference)} points measured\n${signed(o.interval.low)} to ${signed(o.interval.high)} cannot be ruled out`)),

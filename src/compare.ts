@@ -103,6 +103,8 @@ const many = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 
 export const pValue = (p: number): string => (p < 0.001 ? '< 0.001' : p.toFixed(3));
 const dollars = (x: number | null): string => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.1 ? `$${x.toFixed(3)}` : `$${x.toFixed(2)}`);
 const seconds = (x: number | null): string => (x === null ? 'n/a' : `${x.toFixed(1)}s`);
+/** 95%, or 99.9% where rounding to a whole number would claim the certainty of 100%. */
+const confidenceOf = (alpha: number): string => `${Number(((1 - alpha) * 100).toPrecision(alpha < 0.01 ? 6 : 3))}%`;
 const list = (items: string[], limit = 4): string => (items.length <= limit ? items.join(', ') : `${items.slice(0, limit).join(', ')} and ${items.length - limit} more`);
 
 async function loadSource(ref: string): Promise<Source> {
@@ -318,7 +320,7 @@ function comparePair(baseline: Side, candidate: Side, baseId: string, candId: st
   const counts = `The candidate solved ${cand.solved} of ${many(cand.scored, 'trial')} and the baseline ${base.solved} of ${base.scored}, over ${many(tasks.length, 'shared task')}.`;
   const moved = `${many(fell, 'task')} fell and ${rose} rose`;
   const room = `a drop of up to ${whole(interval.low)} points`;
-  const confidence = `${Math.round((1 - options.alpha) * 100)}%`;
+  const confidence = confidenceOf(options.alpha);
   let headline: string, explanation: string;
   if (verdict === 'regression' && overallDrop) {
     headline = `Regression: the solve rate fell from ${pct(base.rate)} to ${pct(cand.rate)}`;
@@ -352,7 +354,7 @@ export function compareRuns(baseline: Side, candidate: Side, given: Partial<Comp
   if (!(options.clearWithin >= 0 && options.clearWithin <= 100)) throw new Error('--clear-within must be between 0 and 100 points');
   const pairs = pairModels(baseline, candidate, options).map(([a, b]) => comparePair(baseline, candidate, a, b, options));
   const worst = pairs.reduce((a, b) => (SEVERITY.indexOf(b.verdict) > SEVERITY.indexOf(a.verdict) ? b : a));
-  const confidence = `${Math.round((1 - options.alpha) * 100)}%`;
+  const confidence = confidenceOf(options.alpha);
   return {
     version: 1, createdAt: new Date().toISOString(), baseline: baseline.label, candidate: candidate.label,
     options: { alpha: options.alpha, maxDrop: options.maxDrop, clearWithin: options.clearWithin },
@@ -386,7 +388,7 @@ function summaryRows(p: PairReport, alpha: number): string[][] {
   // Taken from the rounded figures shown beside it, so the three always add up.
   const delta = (a: number | null, b: number | null, unit: string): string => (a === null || b === null ? '' : `${Number(b.toFixed(1)) >= Number(a.toFixed(1)) ? '+' : '-'}${Math.abs(Number(b.toFixed(1)) - Number(a.toFixed(1))).toFixed(1)}${unit}`);
   return [
-    ['Solve rate', pct(p.baseline.rate), pct(p.candidate.rate), `${points(o.difference)} points (${Math.round((1 - alpha) * 100)}% interval ${points(o.interval.low)} to ${points(o.interval.high)})`],
+    ['Solve rate', pct(p.baseline.rate), pct(p.candidate.rate), `${points(o.difference)} points (${confidenceOf(alpha)} interval ${points(o.interval.low)} to ${points(o.interval.high)})`],
     ['Cost per solve', dollars(p.baseline.costPerSolve), dollars(p.candidate.costPerSolve), ratio(p.baseline.costPerSolve, p.candidate.costPerSolve)],
     ['Median time', seconds(p.baseline.medianSeconds), seconds(p.candidate.medianSeconds), delta(p.baseline.medianSeconds, p.candidate.medianSeconds, 's')],
   ];
