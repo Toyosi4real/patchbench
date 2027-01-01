@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test';
 import { gradeStart } from '../src/baseline.ts';
 import { parseConfig } from '../src/config.ts';
 import { Journal } from '../src/journal.ts';
+import { missingSetup } from '../src/preflight.ts';
 import { buildReport, spentLine } from '../src/report.ts';
 import { runBench } from '../src/runner.ts';
 import { detectSandbox } from '../src/sandbox.ts';
@@ -244,4 +245,20 @@ test('a run with a missing key or CLI stops before any trial, naming everything 
   assert.deepEqual(await new Journal(runDir).results(), []);
   // The claim on the run is given up, so it can be started once the setup is fixed.
   await assert.rejects(fs.access(path.join(runDir, 'run.lock')));
+});
+
+test('the Claude API needs a key or a sign-in before a run starts, and is not contacted to find out', async () => {
+  const model = { id: 'claude', provider: 'anthropic', model: 'x', pricing: { input: 1, output: 1 } } as const;
+  const kept = { ...process.env };
+  for (const name of Object.keys(process.env)) if (name.startsWith('ANTHROPIC_')) delete process.env[name];
+  // A home folder with no sign-in in it, and an address where any request would fail.
+  Object.assign(process.env, { HOME: dir, XDG_CONFIG_HOME: dir, ANTHROPIC_BASE_URL: 'http://127.0.0.1:1' });
+  try {
+    assert.match((await missingSetup(model))!, /^claude: no key or sign-in for the Claude API was found\. Set ANTHROPIC_API_KEY, or run: ant auth login$/);
+    process.env.ANTHROPIC_API_KEY = 'not-a-real-key';
+    assert.equal(await missingSetup(model), null);
+  } finally {
+    for (const name of Object.keys(process.env)) delete process.env[name];
+    Object.assign(process.env, kept);
+  }
 });

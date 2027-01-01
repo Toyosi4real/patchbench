@@ -135,7 +135,7 @@ async function runLocked(journal: Journal, runId: string, config: BenchConfig, t
   const done = new Set((await journal.results()).filter(isScored).map((r) => r.key));
   const jobs = planJobs(config, tasks, done);
   // Checked before anything is spent: otherwise every trial of that model would fail while the others were paid for.
-  const missing = config.models.filter((model) => jobs.some((job) => job.model.id === model.id)).map(missingSetup).filter((problem) => problem !== null);
+  const missing = (await Promise.all(config.models.filter((model) => jobs.some((job) => job.model.id === model.id)).map(missingSetup))).filter((problem) => problem !== null);
   if (missing.length) throw new Error(`The run cannot start:\n  - ${missing.join('\n  - ')}`);
   const budget = new Budget(config.maxCostUsd, attempts.reduce((sum, r) => sum + (r.costUsd ?? 0), 0));
   log(`${jobs.length} ${jobs.length === 1 ? 'trial' : 'trials'} to run, ${done.size} already done. Spending limit $${config.maxCostUsd.toFixed(2)}.`);
