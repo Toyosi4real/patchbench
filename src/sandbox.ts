@@ -73,6 +73,9 @@ export function seatbeltProfile(spec: SandboxSpec): string {
     '(allow file-read-metadata)',
     `(allow file-read* ${all([nodeAccess(nodeBinary, spec.hidden), ...(spec.readable ?? []), ...spec.writable])})`,
     `(allow file-write* ${all(spec.writable)} (literal "/dev/null"))`,
+    // The folders themselves must stay what they are. Replaced by a link to somewhere else, the next
+    // command, and the file tools outside the sandbox, would be let into whatever the link points to.
+    `(deny file-write* ${spec.writable.map((p) => `(literal ${JSON.stringify(real(p))})`).join(' ')})`,
   ].join('\n');
 }
 

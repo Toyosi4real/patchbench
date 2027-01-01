@@ -72,6 +72,17 @@ test('cannot write outside the workspace', { skip }, async () => {
   await assert.rejects(fs.access(target));
 });
 
+test('cannot swap its own folders for a link to somewhere else', { skip }, async () => {
+  const tmp = path.join(root, 'trial/tmp');
+  for (const folder of [ws, tmp]) {
+    await sh(`cd /; rm -rf ${folder}; mv ${folder} ${folder}-moved; ln -s ${path.join(root, 'other')} ${folder}`);
+    assert.ok((await fs.lstat(folder)).isDirectory(), `${folder} was replaced`);
+  }
+  assert.doesNotMatch((await sh(`cat secret.txt ${tmp}/secret.txt ${root}/other/secret.txt`)).output, /SECRET/);
+  // Emptying the folder and filling it again is ordinary work.
+  assert.equal((await sh('mkdir a && touch a/b c && rm -rf ./* && echo fine > d && cat d && rm d')).output.trim(), 'fine');
+});
+
 test('cannot hard-link hidden files into the workspace', { skip }, async () => {
   const r = await sh(`ln ${JSON.stringify(path.join(root, 'other/secret.txt'))} stolen.txt; cat stolen.txt`);
   assert.doesNotMatch(r.output, /SECRET/);
