@@ -38,7 +38,7 @@ button, summary { font: inherit; color: inherit; cursor: pointer; } :focus-visib
 .tint { background: var(--sunken); padding-block: 68px; } .tint .split { padding: 0; align-items: start; }
 .verdict { font-size: clamp(24px, 2.6vw, 34px); line-height: 1.15; margin-bottom: 14px; } .pair + .pair { margin-top: 40px; }
 .numbers { padding-block: 72px 80px; } table.plain { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; } .plain th { text-align: left; font-weight: 500; color: var(--soft); font-size: 14px; } .plain th, .plain td { padding: 13px 20px 13px 0; border-bottom: 1px solid var(--line); white-space: nowrap; } .plain td:first-child { font-weight: 600; } .plain tr:last-child td { border: 0; }
-label { display: inline-flex; gap: 9px; align-items: center; margin-top: 18px; cursor: pointer; } input { accent-color: var(--series); width: 17px; height: 17px; }
+label:not([hidden]) { display: inline-flex; gap: 9px; align-items: center; margin-top: 18px; cursor: pointer; } input { accent-color: var(--series); width: 17px; height: 17px; }
 #tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--page); border-radius: 9px; padding: 9px 13px; font-size: 14px; max-width: 290px; white-space: pre-line; z-index: 5; } #tip[hidden] { display: none; }
 
 dialog { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(780px, 100vw); height: 100dvh; max-width: none; max-height: none; border: 0; padding: 0; background: var(--page); color: var(--ink); box-shadow: var(--high); } dialog::backdrop { background: rgb(4 10 28 / .55); backdrop-filter: blur(3px); } dialog[open] { animation: slide .28s cubic-bezier(.2, .9, .3, 1); } @keyframes slide { from { transform: translateX(60px); opacity: 0; } }
@@ -65,7 +65,7 @@ pre { background: var(--sunken); border-radius: 10px; padding: 14px 16px; margin
     <section><h2 id="cost-title"></h2><p>What a model&rsquo;s scored trials cost, the failed ones included, divided by the trials it solved.</p><div class="rows" id="costs"></div></section>
   </div>
   <div class="tint band"><section id="pairs"></section></div>
-  <section class="numbers band"><h2>All the numbers</h2><p>Trials that could not run, such as provider errors, are left out of the rates and costs, and counted in the last column.</p><div class="scroll"><table class="plain" id="summary"></table></div><label><input type="checkbox" id="controls"> Show control subjects</label></section>
+  <section class="numbers band"><h2>All the numbers</h2><p>Trials that could not run, such as provider errors, are left out of the rates and costs, and counted in the last column.</p><div class="scroll"><table class="plain" id="summary"></table></div><label id="controls-row"><input type="checkbox" id="controls"> Show control subjects</label></section>
 </main>
 <dialog id="detail" aria-labelledby="detail-title"><header><h2 id="detail-title"></h2><p id="detail-kind"></p><button class="close" id="close" aria-label="Close">×</button></header><div id="trials"></div></dialog>
 <div id="tip" role="status" hidden></div>
@@ -266,6 +266,8 @@ const m = data.manifest;
 $('subtitle').textContent = `${m.runId}, ${new Date(m.createdAt).toLocaleDateString(undefined, { dateStyle: 'long' })}`;
 $('close').addEventListener('click', () => $('detail').close());
 $('detail').addEventListener('click', (e) => { if (e.target === $('detail')) $('detail').close(); });
+// Nothing to show or hide in a run without controls, or in one that has nothing else.
+$('controls-row').hidden = new Set(data.models.map((x) => x.harness === 'control')).size < 2;
 $('controls').checked = data.models.every((x) => x.harness === 'control');
 $('controls').addEventListener('change', render);
 render();

@@ -54,6 +54,7 @@ test('the dashboard shows the scores, the wall of trials and the comparison, and
   assert.equal(page.byId('cost-title').textContent, 'What does one solve cost?');
   assert.deepEqual(rows(page, 'summary').slice(1).map((r) => [r[0], r[2], r[5]]), [['lab-steady', '2 of 2', '$0.50'], ['lab-swift', '1 of 2', '$0.67']]);
 
+  assert.ok(!page.byId('controls-row').hidden);
   page.byId('controls').checked = true;
   page.byId('controls').fire('change');
   assert.deepEqual(rows(page, 'summary').slice(1).map((r) => r[0]), ['lab-steady', 'lab-swift', 'null']);
@@ -102,6 +103,9 @@ test('the dashboard still draws when nothing was scored, and when there are only
   const config = parseConfig({ maxCostUsd: 1, trials: 1, models: [{ id: 'null', provider: 'scripted', model: 'null' }] });
   const controls = await dashboard('controls', [trial('null', 'tricky', 1, 'no_change', { costUsd: null })], { config });
   assert.ok(controls.byId('controls').checked);
+  assert.ok(controls.byId('controls-row').hidden);
+  const plain = await dashboard('no-controls', [trial('lab-swift', 'tricky', 1, 'solved')], { config: parseConfig({ maxCostUsd: 1, trials: 1, models: [model('lab-swift')] }) });
+  assert.ok(plain.byId('controls-row').hidden);
   assert.match(controls.byId('pairs').textContent, /Needs at least two models that are not control subjects/);
 });
 
