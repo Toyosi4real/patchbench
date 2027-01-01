@@ -86,6 +86,8 @@ const isRunning = (pid: number): boolean => {
   try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
 };
 
+export class MissingRun extends Error {}
+
 /** Append-only results, so a crash loses at most the trial that was in progress. */
 export class Journal {
   readonly dir: string;
@@ -130,7 +132,7 @@ export class Journal {
   async manifest(): Promise<Manifest> {
     const file = path.join(this.dir, 'manifest.json');
     const text = await fs.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') throw new Error(`No run named "${path.basename(this.dir)}" was found. Start it with: run --config <file> --run ${path.basename(this.dir)}`);
+      if (error.code === 'ENOENT') throw new MissingRun(`No run named "${path.basename(this.dir)}" was found. Start it with: run --config <file> --run ${path.basename(this.dir)}`);
       throw error;
     });
     return parseManifest(file, text);

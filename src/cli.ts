@@ -4,7 +4,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { compareRuns, exitCode, loadSide, markdownCompare, textCompare, writeCompareDashboard } from './compare.ts';
 import { loadConfig } from './config.ts';
-import { Journal } from './journal.ts';
+import { Journal, MissingRun } from './journal.ts';
 import { buildReport, markdownReport, spentLine, textReport, writeDashboard } from './report.ts';
 import { abandon, runBench } from './runner.ts';
 import { detectSandbox } from './sandbox.ts';
@@ -49,9 +49,20 @@ const runDirectory = (name: string): string => {
   return path.join(PROJECT_ROOT, 'runs', name);
 };
 
+/** The saved runs, newest first, for somebody who does not remember what a run was called. */
+async function savedRuns(): Promise<string> {
+  const root = path.join(PROJECT_ROOT, 'runs');
+  const found = await Promise.all((await fs.readdir(root).catch(() => [])).map(async (name) => ({ name, at: (await fs.stat(path.join(root, name, 'manifest.json')).catch(() => null))?.mtimeMs })));
+  const names = found.filter((run) => run.at !== undefined).sort((a, b) => b.at! - a.at!).map((run) => run.name);
+  return names.length ? ` Saved runs: ${names.slice(0, 10).join(', ')}${names.length > 10 ? ` and ${names.length - 10} more` : ''}.` : ' There are no saved runs yet.';
+}
+
 async function report(name: string, files: { markdown?: string; json?: string } = {}): Promise<void> {
   const journal = new Journal(runDirectory(name));
-  const result = buildReport(await journal.manifest(), await journal.results());
+  const manifest = await journal.manifest().catch(async (error: unknown) => {
+    throw error instanceof MissingRun ? new Error(`${error.message}.${await savedRuns()}`) : error;
+  });
+  const result = buildReport(manifest, await journal.results());
   console.log(`\n${textReport(result)}\n\nDashboard: ${await writeDashboard(journal, result)}`);
   await save(files.markdown, 'Markdown: ', markdownReport(result));
   await save(files.json, 'JSON:     ', `${JSON.stringify(result, null, 2)}\n`);
@@ -138,7 +149,7 @@ async function main(): Promise<void> {
       return;
     }
     case 'report':
-      if (!values.run) throw new Error('report needs --run <name>');
+      if (!values.run) throw new Error(`report needs --run <name>.${await savedRuns()}`);
       return await report(values.run, values);
     case 'compare': {
       const number = (flag: 'alpha' | 'max-drop' | 'clear-within'): number | undefined => {
