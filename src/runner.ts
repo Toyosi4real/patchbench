@@ -15,7 +15,7 @@ import { runClaudeCode } from './providers/claude-code.ts';
 import { OpenAICompatibleConversation } from './providers/openai-compatible.ts';
 import { ScriptedConversation } from './providers/scripted.ts';
 import { mulberry32, seedFrom } from './stats.ts';
-import { killLiveGroups } from './sandbox.ts';
+import { killLiveGroups, stopStrays } from './sandbox.ts';
 import { PROJECT_ROOT } from './tasks.ts';
 import { ToolBox } from './tools.ts';
 import type { AgentRun, BenchConfig, Conversation, ModelSpec, ScriptName, Task, TestOutcome, TrialResult } from './types.ts';
@@ -97,11 +97,14 @@ export async function runTrial(job: Job, config: BenchConfig, budget: Budget, ba
   }
   const agentMs = Math.round(performance.now() - started);
 
+  // Before the files are read, so that nothing is still writing to them.
+  if (run.steps.some((step) => step.tools.some((tool) => tool.name === 'run_command'))) await stopStrays(trialRoot);
   await unlock(ws);
   const after = await snapshot(ws, WORKSPACE_LIMIT);
   const diff = changes(before, after);
   const sourceChanged = diff.some((c) => !isProtected(c.file));
   const tests = run.stop === 'infra_error' ? [] : sourceChanged ? await grade(job.task, after, trialRoot, tmpRoot) : baseline;
+  if (sourceChanged) await stopStrays(trialRoot);
   await removeTree(trialRoot);
 
   const { steps, ...summary } = run;

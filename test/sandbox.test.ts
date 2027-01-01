@@ -7,7 +7,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { grade } from '../src/grader.ts';
-import { bubblewrapArgs, detectSandbox, killLiveGroups, nodeAccess, runSandboxed, type SandboxSpec } from '../src/sandbox.ts';
+import { bubblewrapArgs, detectSandbox, killLiveGroups, nodeAccess, runSandboxed, stopStrays, type SandboxSpec } from '../src/sandbox.ts';
 import { loadTasks, PROJECT_ROOT } from '../src/tasks.ts';
 import { ToolBox } from '../src/tools.ts';
 import { confine, removeTree, snapshot, unlock } from '../src/workspace.ts';
@@ -154,6 +154,20 @@ test('a program that detached itself and kept the output open cannot hold up the
   const r = await sh(`node -e 'const c = require("child_process").spawn("sleep", ["20"], { detached: true, stdio: "inherit" }); c.unref(); console.log("started")'`);
   assert.deepEqual([r.code, r.timedOut, r.output], [0, false, 'started\n']);
   assert.ok(Date.now() - started < 9000);
+});
+
+test('a program that detached itself is stopped when its trial ends, and one somebody else runs there is not', { skip: process.platform !== 'darwin' && 'macOS only' }, async () => {
+  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const r = await sh(`node -e 'const c = require("child_process").spawn("sh", ["-c", "sleep 60; true"], { detached: true, stdio: "ignore" }); c.unref(); console.log(c.pid)'`);
+  const visitor = spawn('/bin/sleep', ['60'], { cwd: ws, stdio: 'ignore' });
+  try {
+    const stray = Number(r.output);
+    assert.ok(alive(stray), 'the program outlives its command');
+    await stopStrays(path.join(root, 'trial'));
+    for (let i = 0; i < 20 && alive(stray); i++) await sleep(50);
+    assert.ok(!alive(stray));
+    assert.ok(alive(visitor.pid!));
+  } finally { visitor.kill('SIGKILL'); }
 });
 
 test('caps runaway output', { skip }, async () => {

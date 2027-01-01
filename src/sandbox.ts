@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -108,6 +108,28 @@ export function trackGroup(child: ChildProcess): void {
 export function killLiveGroups(): void {
   for (const pid of liveGroups) {
     try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
+  }
+}
+
+/**
+ * Stops programs that outlived their command by leaving its process group, which a trial could otherwise leave running
+ * for good. They are recognised by working inside `dir` with nothing but the system as their parent, so a terminal
+ * somebody opened there is left alone. On Linux bubblewrap already ends everything it started.
+ */
+export async function stopStrays(dir: string): Promise<void> {
+  if (process.platform !== 'darwin') return;
+  const root = real(dir);
+  // Stopping one can orphan its own children, which are then found on the next pass.
+  for (let pass = 0; pass < 3; pass++) {
+    const listing = await new Promise<string>((resolve) => {
+      execFile('/usr/sbin/lsof', ['-w', '-n', '-P', '-a', '-u', String(process.getuid!()), '-d', 'cwd', '-F', 'pRn'], { maxBuffer: 16_000_000 }, (_error, stdout) => resolve(stdout));
+    });
+    const strays = listing.split(/^p/m).flatMap((entry) => {
+      const [, pid, parent, cwd] = /^(\d+)\nR(\d+)\n(?:f.*\n)?n(.*)/.exec(entry) ?? [];
+      return parent === '1' && (cwd === root || cwd?.startsWith(`${root}/`)) ? [Number(pid)] : [];
+    });
+    if (!strays.length) return;
+    for (const pid of strays) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
   }
 }
 
