@@ -158,6 +158,12 @@ test('a trial that ran out of time while the provider was failing is an outage, 
   assert.deepEqual([outage.stop, outage.stepCount], ['infra_error', 1]);
   assert.match(outage.error!, /The time limit passed while waiting to try again\. HTTP 429: slow down/);
   s.close();
+  // The same holds when the time runs out during the new attempt.
+  const again = new AbortController();
+  const stuck = await serve((_b, n, res) => { if (n === 1) res.writeHead(503).end('down'); else again.abort(); });
+  const retried = await runAgent(new OpenAICompatibleConversation({ ...spec, baseUrl: stuck.url }, 's', 'p', 1), new ToolBox({ writable: [dir], hidden: [] }, 1000), spec, { maxSteps: 5, budget: new Budget(100), signal: again.signal });
+  assert.deepEqual([retried.stop, retried.error], ['infra_error', 'The time limit passed while trying again. HTTP 503: down']);
+  stuck.close();
   // A model that is only slow to answer still runs out of its own time.
   const slow = await serve(() => {});
   const late = await runAgent(new OpenAICompatibleConversation({ ...spec, baseUrl: slow.url }, 's', 'p', 1), new ToolBox({ writable: [dir], hidden: [] }, 1000), spec, { maxSteps: 5, budget: new Budget(100), signal: AbortSignal.timeout(200) });

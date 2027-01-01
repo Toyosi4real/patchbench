@@ -101,8 +101,8 @@ export class OpenAICompatibleConversation implements Conversation {
   async #post(body: unknown, signal: AbortSignal): Promise<WireResponse> {
     const key = this.#key;
     const text = JSON.stringify(body);
+    let failure = '';
     for (let attempt = 1; ; attempt++) {
-      let failure: string;
       let retryAfterMs = 0;
       try {
         const response = await post(`${this.#spec.baseUrl!.replace(/\/$/, '')}/chat/completions`, { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) }, text, signal);
@@ -119,10 +119,12 @@ export class OpenAICompatibleConversation implements Conversation {
         if (status !== 429 && status !== 408 && status < 500) throw new FatalError(failure);
         retryAfterMs = Number(response.retryAfter ?? 0) * 1000 || 0;
       } catch (error) {
-        if (error instanceof FatalError || signal.aborted) throw error;
+        if (error instanceof FatalError) throw error;
+        // Without an earlier failure the model was only slow. After one, the time went on a provider in trouble.
+        if (signal.aborted) throw failure ? new ProviderError(`The time limit passed while trying again. ${failure}`) : error;
         failure = connectionProblem(error, this.#spec.baseUrl!);
       }
-      if (attempt === MAX_ATTEMPTS) throw new Error(`Gave up after ${attempt} attempts. ${failure!}`);
+      if (attempt === MAX_ATTEMPTS) throw new Error(`Gave up after ${attempt} attempts. ${failure}`);
       const backoff = this.#baseDelayMs * 2 ** (attempt - 1) * (0.5 + Math.random());
       await sleep(Math.max(retryAfterMs, backoff), undefined, { signal }).catch(() => { throw new ProviderError(`The time limit passed while waiting to try again. ${failure}`); });
     }
