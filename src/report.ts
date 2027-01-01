@@ -17,6 +17,7 @@ export interface ModelSummary {
   tasksEver: number;
   tasksAlways: number;
   tasksSeen: number;
+  /** Of the scored trials, or null when one of them did not report a cost. */
   costUsd: number | null;
   costPerSolve: number | null;
   medianSeconds: number | null;
@@ -48,7 +49,8 @@ export function buildReport(manifest: Manifest, results: TrialResult[]): Report 
     const solved = scored.filter((r) => r.outcome === 'solved').length;
     const rates = [...taskRates(results, model.id).values()];
     const rate = rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null;
-    const costUsd = all.length && all.every((r) => r.costUsd !== null) ? all.reduce((s, r) => s + r.costUsd!, 0) : null;
+    // Of the scored trials only. An outage says nothing about what a model costs, and its cost is often unknown, which would hide that of all the others.
+    const costUsd = scored.length && scored.every((r) => r.costUsd !== null) ? scored.reduce((s, r) => s + r.costUsd!, 0) : null;
     const outcomes: Partial<Record<Outcome, number>> = {};
     for (const r of all) outcomes[r.outcome] = (outcomes[r.outcome] ?? 0) + 1;
     return {

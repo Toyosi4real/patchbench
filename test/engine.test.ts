@@ -337,9 +337,10 @@ const manifest = (over: Partial<Manifest> = {}): Manifest => ({
 test('report weighs tasks equally and leaves out infrastructure failures', () => {
   const r = buildReport(manifest(), [
     result('a', 't1', 1, 'solved'), result('a', 't1', 2, 'solved'), result('a', 't1', 3, 'solved'), result('a', 't2', 1, 'failed'),
-    result('a', 't2', 2, 'infra_error', { stop: 'infra_error' }), result('a', 't2', 3, 'failed', { stop: 'budget' }),
+    result('a', 't2', 2, 'infra_error', { stop: 'infra_error', costUsd: null }), result('a', 't2', 3, 'failed', { stop: 'budget' }),
   ]).models[0]!;
-  assert.deepEqual([r.rate, r.scored, r.excluded, r.costPerSolve], [0.5, 4, 2, 2]);
+  // The cost is that of the scored trials: an outage whose cost is unknown does not make the model's unknown too.
+  assert.deepEqual([r.rate, r.scored, r.excluded, r.costUsd, r.costPerSolve], [0.5, 4, 2, 4, 4 / 3]);
 });
 
 test('the Markdown report lists models best first, with comparisons, and keeps controls apart', () => {
