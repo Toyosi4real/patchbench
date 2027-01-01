@@ -38,6 +38,8 @@ export async function runClaudeCode(
     child.stdout.setEncoding('utf8').on('data', (d: string) => { out += d; });
     child.stderr.setEncoding('utf8').on('data', (d: string) => { err += d; });
     child.stdin.on('error', () => { /* the process ended before reading the prompt */ });
+    // A helper it left behind could hold its output open, and a finished trial would then wait until it ran out of time.
+    child.on('exit', kill);
     child.on('error', (error) => resolve({ stdout: out, stderr: error.message, code: null }));
     child.on('close', (exit) => { signal.removeEventListener('abort', kill); resolve({ stdout: out, stderr: err, code: exit }); });
     child.stdin.end(prompt);
