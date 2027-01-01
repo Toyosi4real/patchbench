@@ -80,6 +80,13 @@ export function buildReport(manifest: Manifest, results: TrialResult[]): Report 
 const percent = (x: number): string => `${Math.round(x * 100)}%`;
 /** A solve rate. 100% is kept for models that solved every trial, and 0% for those that solved none. */
 export const ratePercent = (x: number): string => (x > 0 && x < 1 ? `${Math.min(99, Math.max(1, Math.round(x * 100)))}%` : percent(x));
+/** The size of a change in points. One under a point keeps a decimal: shown as 0 it would contradict the trials beside it. */
+export const pointSize = (x: number): string => {
+  const size = Math.abs(x) * 100;
+  return size < 1e-9 || size >= 0.95 ? String(Math.round(size)) : Math.max(0.1, size).toFixed(1);
+};
+/** The same with its direction, such as +14. */
+export const points = (x: number): string => `${pointSize(x) === '0' ? '' : x > 0 ? '+' : '-'}${pointSize(x)}`;
 export const dollars = (x: number | null): string => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.01 ? `$${x.toFixed(4)}` : `$${x.toFixed(2)}`);
 
 /** What a run has cost. An agent stopped before it could report its cost may have spent money all the same. */
@@ -109,8 +116,7 @@ export function textReport(report: Report): string {
   const widths = rows[0]!.map((_, i) => Math.max(...rows.map((r) => r[i]!.length)));
   const lines = rows.map((r) => r.map((cell, i) => cell.padEnd(widths[i]!)).join('  ').trimEnd());
   for (const c of report.comparisons) {
-    const sign = c.difference >= 0 ? '+' : '';
-    lines.push(`${c.a} vs ${c.b}: ${sign}${Math.round(c.difference * 100)} points over ${c.tasks} shared tasks, ${pEquals(c.pValue)}${c.pValue < 0.05 ? '' : ' (no clear difference)'}`);
+    lines.push(`${c.a} vs ${c.b}: ${points(c.difference)} points over ${c.tasks} shared tasks, ${pEquals(c.pValue)}${c.pValue < 0.05 ? '' : ' (no clear difference)'}`);
   }
   const missing = unfinished(report);
   if (missing) lines.push('', missing);
@@ -135,7 +141,7 @@ export function markdownReport(report: Report): string {
   if (missing) out.push('', `**${missing}**`);
   if (subjects.length) out.push('', ...table(subjects));
   for (const c of report.comparisons) {
-    out.push('', `- \`${c.a}\` against \`${c.b}\`: ${c.difference >= 0 ? '+' : ''}${Math.round(c.difference * 100)} points over ${c.tasks} shared ${c.tasks === 1 ? 'task' : 'tasks'}, ${pEquals(c.pValue)}${c.pValue < 0.05 ? '' : ', which is not a clear difference'}.`);
+    out.push('', `- \`${c.a}\` against \`${c.b}\`: ${points(c.difference)} points over ${c.tasks} shared ${c.tasks === 1 ? 'task' : 'tasks'}, ${pEquals(c.pValue)}${c.pValue < 0.05 ? '' : ', which is not a clear difference'}.`);
   }
   if (controls.length) out.push('', subjects.length ? '<details><summary>Control subjects</summary>' : 'Control subjects, which test the bench itself:', '', ...table(controls), ...(subjects.length ? ['', '</details>'] : []));
   return `${out.join('\n')}\n`;

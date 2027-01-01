@@ -118,6 +118,13 @@ test('a strict p-value is never described as 100% confidence', async () => {
   }
 });
 
+test('a change smaller than one point is shown as what it is, not as 0 points', async () => {
+  const report = compareRuns(run('before', each(1, [300, 300])), run('after', each(1, [299, 300])));
+  assert.match(textCompare(report), /^ {2}t1 +300\/300 +299\/300 +-0\.3 /m);
+  assert.match(textCompare(report), /Solve rate +100% +99% +-0\.3 points/);
+  assert.match(openPage(await fs.readFile(await writeCompareDashboard(report, path.join(dir, 'small.html')), 'utf8')).byId('kpis').textContent, /\u22120\.3Change, in points/);
+});
+
 test('a trial that could not run does not hide or change what the scored trials cost', () => {
   const failed = (costUsd: number | null): TrialResult => ({ ...run('x', { t1: [0, 1] }).sources[0]!.results[0]!, key: 'm__t1__9', trial: 9, outcome: 'infra_error', stop: 'infra_error', tests: [], costUsd });
   for (const cost of [null, 4]) {

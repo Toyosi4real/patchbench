@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Journal, latestAttempts, parseResults, type Manifest } from './journal.ts';
-import { embedJson, isScored, pEquals, ratePercent } from './report.ts';
+import { embedJson, isScored, pEquals, points, pointSize, ratePercent } from './report.ts';
 import { clopperPearson, fisherExact, holm, quantile, signFlipExact, type Interval } from './stats.ts';
 import { PROJECT_ROOT } from './tasks.ts';
 import type { TrialResult } from './types.ts';
@@ -97,8 +97,6 @@ export interface CompareReport {
 const SEVERITY: Verdict[] = ['improved', 'holds', 'inconclusive', 'incomparable', 'regression'];
 
 const pct = (x: number | null): string => (x === null ? 'n/a' : ratePercent(x));
-const whole = (x: number): number => Math.round(Math.abs(x) * 100);
-const points = (x: number): string => `${x > 0 ? '+' : x < 0 ? '-' : ''}${whole(x)}`;
 const many = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const pValue = (p: number): string => (p < 0.001 ? '< 0.001' : p.toFixed(3));
 const dollars = (x: number | null): string => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.1 ? `$${x.toFixed(3)}` : `$${x.toFixed(2)}`);
@@ -319,7 +317,7 @@ function comparePair(baseline: Side, candidate: Side, baseId: string, candId: st
 
   const counts = `The candidate solved ${cand.solved} of ${many(cand.scored, 'trial')} and the baseline ${base.solved} of ${base.scored}, over ${many(tasks.length, 'shared task')}.`;
   const moved = `${many(fell, 'task')} fell and ${rose} rose`;
-  const room = `a drop of up to ${whole(interval.low)} points`;
+  const room = `a drop of up to ${pointSize(interval.low)} points`;
   const confidence = confidenceOf(options.alpha);
   let headline: string, explanation: string;
   if (verdict === 'regression' && overallDrop) {
@@ -334,10 +332,10 @@ function comparePair(baseline: Side, candidate: Side, baseId: string, candId: st
     explanation = `${counts} ${many(rose, 'task')} rose and ${fell} fell. If nothing had changed, a rise this consistent would be seen with ${pEquals(test.higher)}.`;
   } else if (verdict === 'holds') {
     headline = 'No regression found';
-    explanation = `${counts} A drop of more than ${whole(Math.min(0, interval.low))} points is ruled out at ${confidence} confidence, which is inside the ${options.clearWithin} point allowance.`;
+    explanation = `${counts} A drop of more than ${pointSize(Math.min(0, interval.low))} points is ruled out at ${confidence} confidence, which is inside the ${options.clearWithin} point allowance.`;
   } else if (difference < 0) {
     const allowed = test.lower < options.alpha;
-    headline = allowed ? `Not enough evidence: a ${whole(difference)} point drop, within the ${options.maxDrop} allowed` : `Not enough evidence: the ${whole(difference)} point drop could be chance`;
+    headline = allowed ? `Not enough evidence: a ${pointSize(difference)} point drop, within the ${options.maxDrop} allowed` : `Not enough evidence: the ${pointSize(difference)} point drop could be chance`;
     explanation = `${counts} ${moved}, which chance alone would produce with ${pEquals(test.lower)}; ${allowed ? `that supports a drop, but one no larger than the ${options.maxDrop} points allowed` : `that is not below ${options.alpha}`}. It is not an all-clear either: ${room} is still consistent with these trials. More trials per task, or more tasks, would settle it.`;
   } else {
     headline = 'Not enough evidence to rule out a regression';

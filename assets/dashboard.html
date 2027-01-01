@@ -86,7 +86,9 @@ const pct = (x) => (x === null ? 'n/a' : `${Math.round(x * 100)}%`);
 const ratePct = (x) => (x > 0 && x < 1 ? `${Math.min(99, Math.max(1, Math.round(x * 100)))}%` : pct(x));
 const usd = (x) => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.1 ? `$${x.toFixed(3)}` : `$${x.toFixed(2)}`);
 const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const points = (x) => `${x > 0 ? '+' : ''}${Math.round(x * 100)} points`;
+// A change under one point keeps a decimal, since 0 would contradict the trials beside it.
+const size = (x) => { const p = Math.abs(x) * 100; return p < 1e-9 || p >= 0.95 ? String(Math.round(p)) : Math.max(0.1, p).toFixed(1); };
+const points = (x) => `${size(x) === '0' ? '' : x > 0 ? '+' : '-'}${size(x)} points`;
 // Models often share a prefix, such as the setup they ran in. It is dropped where space is short; the full names are in the last table.
 const ids = data.models.map((m) => m.id);
 const shared = ids.length < 2 ? 0 : ids[0].slice(0, [...ids[0]].findIndex((c, i) => ids.some((id) => id[i] !== c))).lastIndexOf('-') + 1;
@@ -223,7 +225,7 @@ function render() {
     const track = el('div', { class: 'track', tabIndex: 0 }, at('zero', 50), at('range', place(c.interval.low), place(c.interval.high) - place(c.interval.low)), at('dot', place(c.difference)));
     withTip(track, `${points(c.difference)}\n${points(c.interval.low)} to ${points(c.interval.high)} interval`);
     return el('div', { class: 'split pair' },
-      el('div', {}, el('h3', { class: 'verdict' }, clear ? `${short(c.difference > 0 ? c.a : c.b)} is ahead by ${Math.abs(Math.round(c.difference * 100))} points` : `Not proven: ${c.difference === 0 ? 'the two are level' : `a ${Math.abs(Math.round(c.difference * 100))} point gap could be chance`}`), el('p', { class: 'soft' }, `${short(c.a)} against ${short(c.b)}, over ${many(c.tasks, 'shared task')}, ${c.pValue < 0.001 ? 'p < 0.001' : `p = ${c.pValue.toFixed(3)}`}.`)),
+      el('div', {}, el('h3', { class: 'verdict' }, clear ? `${short(c.difference > 0 ? c.a : c.b)} is ahead by ${size(c.difference)} points` : `Not proven: ${c.difference === 0 ? 'the two are level' : `a ${size(c.difference)} point gap could be chance`}`), el('p', { class: 'soft' }, `${short(c.a)} against ${short(c.b)}, over ${many(c.tasks, 'shared task')}, ${c.pValue < 0.001 ? 'p < 0.001' : `p = ${c.pValue.toFixed(3)}`}.`)),
       el('div', { class: 'rows' }, el('div', {}, el('div', { class: 'name' }, el('span', {}, `${short(c.b)} better`), el('span', {}, `${short(c.a)} better`)), track), el('div', { class: 'ticks' }, ...[-100, -50, 0, 50, 100].map((t) => { const s = el('span', {}, t > 0 ? `+${t}` : t); s.style.left = `${(t + 100) / 2}%`; return s; }))));
   }) : [el('p', { class: 'soft' }, 'Needs at least two models that are not control subjects.')]));
 

@@ -88,7 +88,9 @@ const ratePct = (x) => (x > 0 && x < 1 ? `${Math.min(99, Math.max(1, Math.round(
 const usd = (x) => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.1 ? `$${x.toFixed(3)}` : `$${x.toFixed(2)}`);
 const secs = (x) => (x === null ? 'n/a' : `${x.toFixed(1)}s`);
 const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const signed = (x) => `${x > 0 ? '+' : x < 0 ? '\u2212' : ''}${Math.round(Math.abs(x) * 100)}`;
+// A change under one point keeps a decimal, since 0 would contradict the trials beside it.
+const size = (x) => { const p = Math.abs(x) * 100; return p < 1e-9 || p >= 0.95 ? String(Math.round(p)) : Math.max(0.1, p).toFixed(1); };
+const signed = (x) => `${size(x) === '0' ? '' : x > 0 ? '+' : '\u2212'}${size(x)}`;
 const pv = (p) => (p < 0.001 ? 'p < 0.001' : `p = ${p.toFixed(3)}`);
 const times = (r) => (r >= 10 ? Math.round(r) : r.toFixed(1).replace('.0', ''));
 const STAMPS = { regression: ['Gate failed', 'fail'], inconclusive: ['Gate undecided', 'unsure'], holds: ['Gate passed', ''], improved: ['Gate passed', ''], incomparable: ['Cannot compare', 'unsure'] };
