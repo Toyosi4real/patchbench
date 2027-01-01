@@ -78,6 +78,8 @@ export function buildReport(manifest: Manifest, results: TrialResult[]): Report 
 }
 
 const percent = (x: number): string => `${Math.round(x * 100)}%`;
+/** A solve rate. 100% is kept for models that solved every trial, and 0% for those that solved none. */
+export const ratePercent = (x: number): string => (x > 0 && x < 1 ? `${Math.min(99, Math.max(1, Math.round(x * 100)))}%` : percent(x));
 export const dollars = (x: number | null): string => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.01 ? `$${x.toFixed(4)}` : `$${x.toFixed(2)}`);
 
 /** What a run has cost. An agent stopped before it could report its cost may have spent money all the same. */
@@ -99,7 +101,7 @@ export function textReport(report: Report): string {
   const rows = [['Model', 'Solve rate', '95% interval', 'Every trial', 'Cost', 'Per solve', 'Median time', 'Excluded']];
   for (const m of [...report.models].sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1))) {
     rows.push([
-      m.id, m.rate === null ? 'n/a' : percent(m.rate), m.interval ? `${percent(m.interval.low)} to ${percent(m.interval.high)}` : 'n/a',
+      m.id, m.rate === null ? 'n/a' : ratePercent(m.rate), m.interval ? `${percent(m.interval.low)} to ${percent(m.interval.high)}` : 'n/a',
       `${m.tasksAlways}/${m.tasksSeen} tasks`, dollars(m.costUsd), dollars(m.costPerSolve),
       m.medianSeconds === null ? 'n/a' : `${m.medianSeconds.toFixed(1)}s`, String(m.excluded),
     ]);
@@ -120,7 +122,7 @@ export function markdownReport(report: Report): string {
   const tasks = report.manifest.tasks.length;
   const row = (m: ModelSummary): string => `| ${[
     m.id, `${m.solved} of ${m.scored}`,
-    m.rate === null || !m.interval ? 'n/a' : `${percent(m.rate)} (${percent(m.interval.low)} to ${percent(m.interval.high)})`,
+    m.rate === null || !m.interval ? 'n/a' : `${ratePercent(m.rate)} (${percent(m.interval.low)} to ${percent(m.interval.high)})`,
     `${m.tasksAlways} of ${m.tasksSeen} tasks`, dollars(m.costPerSolve), m.medianSeconds === null ? 'n/a' : `${m.medianSeconds.toFixed(1)}s`, String(m.excluded),
   ].join(' | ')} |`;
   const table = (models: ModelSummary[]): string[] => [

@@ -82,6 +82,8 @@ const el = (tag, props = {}, ...children) => {
 };
 const at = (cls, left, width) => { const n = el('i', { class: cls }); n.style.left = `${left}%`; if (width !== undefined) n.style.width = `${width}%`; return n; };
 const pct = (x) => (x === null ? 'n/a' : `${Math.round(x * 100)}%`);
+// 100% is kept for models that solved every trial, and 0% for those that solved none.
+const ratePct = (x) => (x > 0 && x < 1 ? `${Math.min(99, Math.max(1, Math.round(x * 100)))}%` : pct(x));
 const usd = (x) => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.1 ? `$${x.toFixed(3)}` : `$${x.toFixed(2)}`);
 const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const points = (x) => `${x > 0 ? '+' : ''}${Math.round(x * 100)} points`;
@@ -164,8 +166,8 @@ function finding(models) {
   if (perfect.length > 1) return `${perfect.length} models solved every task, every time${soFar}`;
   if (perfect.length === 1) return `${short(perfect[0].id)} solved every task, every time${soFar}`;
   const test = second && data.comparisons.find((c) => [c.a, c.b].includes(best.id) && [c.a, c.b].includes(second.id));
-  if (!second) return `${short(best.id)} solved ${pct(best.rate)} of its trials`;
-  return test && test.pValue < 0.05 ? `${short(best.id)} is ahead, solving ${pct(best.rate)}` : 'No clear winner yet';
+  if (!second) return `${short(best.id)} solved ${ratePct(best.rate)} of its trials`;
+  return test && test.pValue < 0.05 ? `${short(best.id)} is ahead, solving ${ratePct(best.rate)}` : 'No clear winner yet';
 }
 
 function render() {
@@ -179,7 +181,7 @@ function render() {
   $('unfinished').textContent = data.unfinished ?? '';
   $('unfinished').hidden = !data.unfinished;
   $('explain').textContent = data.unfinished && missed === 0 ? 'Nothing was missed in the trials scored so far. Select a row to read what the model did.' : missed === 0 ? `Nobody missed any of the ${many(tasks.length, 'task')}. Harder tasks are needed to tell these models apart.` : `${missed === tasks.length ? 'Every task was missed at least once.' : `Every miss came from ${missed} of ${many(tasks.length, 'task')}.`} Select a row to read what the model did.`;
-  $('kpis').replaceChildren(...models.map((m) => el('div', {}, el('dd', { class: 'big' }, pct(m.rate)), el('dt', {}, short(m.id)), el('dd', {}, `${m.solved} of ${many(m.scored, 'trial')} solved${m.costPerSolve === null ? '' : `, ${usd(m.costPerSolve)} per solve`}`))));
+  $('kpis').replaceChildren(...models.map((m) => el('div', {}, el('dd', { class: 'big' }, ratePct(m.rate)), el('dt', {}, short(m.id)), el('dd', {}, `${m.solved} of ${many(m.scored, 'trial')} solved${m.costPerSolve === null ? '' : `, ${usd(m.costPerSolve)} per solve`}`))));
 
   $('wall').className = models.length < 3 ? 'wall few' : 'wall';
   table($('wall'), ['', ...models.map((m) => short(m.id))], tasks.map((task) => el('tr', {}, el('th', { scope: 'row' }, task.title, el('small', {}, task.difficulty)), ...models.map((m) => {
@@ -197,7 +199,7 @@ function render() {
     const track = el('div', { class: 'track', tabIndex: 0 });
     if (m.rate !== null) {
       track.append(at('range', m.interval.low * 100, (m.interval.high - m.interval.low) * 100), at('dot', m.rate * 100));
-      withTip(track, `${pct(m.rate)} solved\n${pct(m.interval.low)} to ${pct(m.interval.high)} interval\n${m.solved} of ${m.scored} trials, ${many(m.tasksSeen, 'task')}`);
+      withTip(track, `${ratePct(m.rate)} solved\n${pct(m.interval.low)} to ${pct(m.interval.high)} interval\n${m.solved} of ${m.scored} trials, ${many(m.tasksSeen, 'task')}`);
     }
     return el('div', {}, el('div', { class: 'name' }, el('span', {}, short(m.id)), el('span', {}, m.rate === null ? 'n/a' : `${pct(m.interval.low)} to ${pct(m.interval.high)}`)), track);
   }), el('div', { class: 'ticks' }, ...[0, 25, 50, 75, 100].map((t) => { const s = el('span', {}, `${t}%`); s.style.left = `${t}%`; return s; })));

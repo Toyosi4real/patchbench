@@ -396,6 +396,14 @@ test('the Markdown report lists models best first, with comparisons, and keeps c
   assert.ok(text.indexOf('<details><summary>Control subjects</summary>') < text.indexOf('| null |'));
 });
 
+test('a rate is shown as 100% only when every trial was solved, and as 0% only when none was', () => {
+  const trials = Array.from({ length: 300 }, (_, i) => i + 1);
+  const config = parseConfig({ maxCostUsd: 1, trials: 300, models: ['all', 'most', 'rare', 'none'].map((id) => ({ ...spec, id })) });
+  const report = buildReport(manifest({ config }), trials.flatMap((n) => [result('all', 't1', n, 'solved'), result('most', 't1', n, n === 1 ? 'failed' : 'solved'), result('rare', 't1', n, n === 1 ? 'solved' : 'failed'), result('none', 't1', n, 'failed')]));
+  assert.deepEqual(textReport(report).split('\n').slice(1, 5).map((line) => line.split(/\s+/).slice(0, 2)), [['all', '100%'], ['most', '99%'], ['rare', '1%'], ['none', '0%']]);
+  assert.match(markdownReport(report), /\| most \| 299 of 300 \| 99% \(/);
+});
+
 test('a p-value too small to print is given as a bound, not as zero', () => {
   const tasks = Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, title: `t${i}`, category: '', difficulty: 'hard' as const, hash: '' }));
   const config = parseConfig({ maxCostUsd: 1, models: [{ ...spec, id: 'a' }, { ...spec, id: 'b' }] });

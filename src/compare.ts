@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Journal, latestAttempts, parseResults, type Manifest } from './journal.ts';
-import { embedJson, isScored, pEquals } from './report.ts';
+import { embedJson, isScored, pEquals, ratePercent } from './report.ts';
 import { clopperPearson, fisherExact, holm, quantile, signFlipExact, type Interval } from './stats.ts';
 import { PROJECT_ROOT } from './tasks.ts';
 import type { TrialResult } from './types.ts';
@@ -96,7 +96,7 @@ export interface CompareReport {
 
 const SEVERITY: Verdict[] = ['improved', 'holds', 'inconclusive', 'incomparable', 'regression'];
 
-const pct = (x: number | null): string => (x === null ? 'n/a' : `${Math.round(x * 100)}%`);
+const pct = (x: number | null): string => (x === null ? 'n/a' : ratePercent(x));
 const whole = (x: number): number => Math.round(Math.abs(x) * 100);
 const points = (x: number): string => `${x > 0 ? '+' : x < 0 ? '-' : ''}${whole(x)}`;
 const many = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;

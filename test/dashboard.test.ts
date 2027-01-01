@@ -88,6 +88,13 @@ test('a run that was cut short says so, and is not credited with tasks nobody tr
   for (const text of [textReport(report), markdownReport(report)]) assert.match(text, /not finished: 1 of 12 planned/);
 });
 
+test('the dashboard does not round one miss in 300 trials up to 100%', async () => {
+  const config = parseConfig({ maxCostUsd: 1, trials: 300, models: [model('lab-swift')] });
+  const page = await dashboard('near-perfect', Array.from({ length: 300 }, (_, i) => trial('lab-swift', 'tricky', i + 1, i ? 'solved' : 'failed')), { config });
+  assert.match(page.byId('kpis').textContent, /^99%/);
+  assert.match(page.byId('finding').textContent, /solved 99% of its trials/);
+});
+
 test('the dashboard still draws when nothing was scored, and when there are only controls', async () => {
   const outage = await dashboard('outage', [trial('lab-swift', 'tricky', 1, 'infra_error', { stop: 'infra_error', tests: [], costUsd: null, error: 'HTTP 503' })]);
   assert.equal(outage.byId('finding').textContent, 'No trial could be scored');

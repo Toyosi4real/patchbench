@@ -83,6 +83,8 @@ const el = (tag, props = {}, ...children) => {
 };
 const at = (cls, left, width) => { const n = el('i', { class: cls }); n.style.left = `${left}%`; if (width !== undefined) n.style.width = `${width}%`; return n; };
 const pct = (x) => (x === null ? 'n/a' : `${Math.round(x * 100)}%`);
+// 100% is kept for models that solved every trial, and 0% for those that solved none.
+const ratePct = (x) => (x > 0 && x < 1 ? `${Math.min(99, Math.max(1, Math.round(x * 100)))}%` : pct(x));
 const usd = (x) => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.1 ? `$${x.toFixed(3)}` : `$${x.toFixed(2)}`);
 const secs = (x) => (x === null ? 'n/a' : `${x.toFixed(1)}s`);
 const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -140,7 +142,7 @@ function render() {
   $('stamp').className = `stamp ${STAMPS[p.verdict][1]}`;
   $('finding').textContent = p.headline;
   $('explain').textContent = p.explanation;
-  const side = (s, role) => el('div', {}, el('dd', { class: 'big' }, pct(s.rate)), el('dt', {}, same ? role : `${role}: ${s.modelId}`), el('dd', {}, `${s.solved} of ${many(s.scored, 'trial')} solved${s.costPerSolve === null ? '' : `, ${usd(s.costPerSolve)} per solve`}`));
+  const side = (s, role) => el('div', {}, el('dd', { class: 'big' }, ratePct(s.rate)), el('dt', {}, same ? role : `${role}: ${s.modelId}`), el('dd', {}, `${s.solved} of ${many(s.scored, 'trial')} solved${s.costPerSolve === null ? '' : `, ${usd(s.costPerSolve)} per solve`}`));
   $('kpis').replaceChildren(side(p.baseline, 'Baseline'), side(p.candidate, 'Candidate'), ...(o ? [el('div', {}, el('dd', { class: 'big' }, signed(o.difference)), el('dt', {}, 'Change, in points'), el('dd', {}, `${signed(o.interval.low)} to ${signed(o.interval.high)} cannot be ruled out`))] : []));
 
   const crowded = p.tasks.some((t) => Math.max(t.baseline.marks.length, t.candidate.marks.length) > 6);
