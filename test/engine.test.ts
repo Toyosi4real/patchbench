@@ -563,6 +563,7 @@ test('an option or value a command does not use is refused, with what to write i
     [['report', 'controls'], 1, /To choose a run, use --run controls/],
     [['validate', 'money-split', 'csv-stream'], 1, /^validate does not take "money-split csv-stream"\. To choose tasks, use --tasks money-split,csv-stream\.$/m],
     [['compare', 'a', 'b', '--config', 'x'], 2, /^compare does not take --config/],
+    [['run', '--config', 'my config (2).json'], 1, /^"my config \(2\)" cannot be a run name, .*such as --run my-config-2$/m],
     [['constructor'], 1, /^Unknown command: constructor/],
   ] as [string[], number, RegExp][]) {
     const { status, stderr } = cli(...args);

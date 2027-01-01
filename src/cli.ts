@@ -43,7 +43,9 @@ const HELP = `patchbench: test AI coding models on real tasks with hidden tests
 `;
 
 const runDirectory = (name: string): string => {
-  if (!/^[\w.-]+$/.test(name) || /^\.+$/.test(name)) throw new Error('Run names may only use letters, digits, dot, dash and underscore');
+  if (!/^[\w.-]+$/.test(name) || /^\.+$/.test(name)) {
+    throw new Error(`"${name}" cannot be a run name, which may only use letters, digits, dot, dash and underscore. Choose one with --run, such as --run ${name.replaceAll(/[^\w.-]+/g, '-').replace(/^[-.]+|-+$/g, '') || 'first'}`);
+  }
   return path.join(PROJECT_ROOT, 'runs', name);
 };
 
