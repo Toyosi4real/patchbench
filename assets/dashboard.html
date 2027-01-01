@@ -266,6 +266,7 @@ const m = data.manifest;
 $('subtitle').textContent = `${m.runId}, ${new Date(m.createdAt).toLocaleDateString(undefined, { dateStyle: 'long' })}`;
 $('close').addEventListener('click', () => $('detail').close());
 $('detail').addEventListener('click', (e) => { if (e.target === $('detail')) $('detail').close(); });
+document.title = `PatchBench: ${m.runId}`;
 // Nothing to show or hide in a run without controls, or in one that has nothing else.
 $('controls-row').hidden = new Set(data.models.map((x) => x.harness === 'control')).size < 2;
 $('controls').checked = data.models.every((x) => x.harness === 'control');

@@ -44,6 +44,7 @@ test('the dashboard shows the scores, the wall of trials and the comparison, and
   ])));
   assert.equal(page.byId('finding').textContent, 'lab\u2011steady solved every task, every time');
   assert.ok(page.byId('unfinished').hidden);
+  assert.equal(page.title, 'PatchBench: nightly');
   assert.match(page.byId('subtitle').textContent, /^nightly, .*2026/);
   // The task that was missed comes first, and the best model is the first column.
   assert.deepEqual(rows(page, 'wall').map((r) => r[0]), ['', 'Task trickyhard', 'Task easy-onehard']);
