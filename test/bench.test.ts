@@ -56,7 +56,7 @@ async function model(commands: string[]): Promise<{ url: string; close: () => vo
       ? { finish_reason: 'stop', message: { content: 'Done.' } }
       : { finish_reason: 'tool_calls', message: { content: null, tool_calls: [{ id: `c${turn}`, type: 'function', function: { name: 'run_command', arguments: JSON.stringify({ command }) } }] } }] }));
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve).unref());
   return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, close: () => server.close() };
 }
 const local = (baseUrl: string) => parseConfig({ maxCostUsd: 1, trials: 1, models: [{ id: 'local', provider: 'openai-compatible', model: 'x', baseUrl, pricing: { input: 0, output: 0 } }] });
@@ -81,7 +81,7 @@ test('trials that could not run are counted and explained, then retried by the s
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'Done.' } }] }));
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve).unref());
   try {
     const config = local(`http://127.0.0.1:${(server.address() as { port: number }).port}`);
     const tasks = await loadTasks(['money-split']);

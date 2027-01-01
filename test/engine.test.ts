@@ -99,6 +99,7 @@ test('pricing uses cache rates and the long-prompt card', () => {
   assert.equal(requestCost(zeroUsage(), undefined), null);
 });
 
+/** Unreferenced, as every server here: a test that fails before closing its server would otherwise keep the whole suite from ending. */
 async function serve(handler: (body: any, count: number, res: http.ServerResponse) => void): Promise<{ url: string; bodies: any[]; close: () => void }> {
   const bodies: any[] = [];
   const server = http.createServer(async (req, res) => {
@@ -107,7 +108,7 @@ async function serve(handler: (body: any, count: number, res: http.ServerRespons
     bodies.push(JSON.parse(text));
     handler(bodies.at(-1), bodies.length, res);
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve).unref());
   return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, bodies, close: () => server.close() };
 }
 
@@ -184,7 +185,7 @@ test('OpenAI-compatible client reads an error sent inside a 200 response, and re
 test('OpenAI-compatible client sends the key it was told to use, and says when it is not set', async () => {
   const seen: (string | undefined)[] = [];
   const server = http.createServer((req, res) => { seen.push(req.headers.authorization); req.resume(); res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] })); });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve).unref());
   const keyed = { ...spec, baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}`, apiKeyEnv: 'PATCHBENCH_TEST_KEY' };
   delete process.env.PATCHBENCH_TEST_KEY;
   assert.throws(() => new OpenAICompatibleConversation(keyed, 's', 'p'), /m: the environment variable PATCHBENCH_TEST_KEY \(apiKeyEnv\) is not set/);
