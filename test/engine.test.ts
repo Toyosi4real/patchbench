@@ -260,6 +260,19 @@ test('Anthropic client streams, and sends thinking blocks back unchanged', async
   s.close();
 });
 
+test('time spent waiting for a failing Anthropic API is not held against the model', async () => {
+  const run = async (handler: (stop: () => void, res: http.ServerResponse) => void) => {
+    const time = new AbortController();
+    const s = await serve((_b, _n, res) => handler(() => time.abort(), res));
+    const client = new Anthropic({ apiKey: 'test', baseURL: s.url, maxRetries: 5 });
+    const r = await runAgent(new AnthropicConversation(spec, 's', 'p', client), new ToolBox({ writable: [dir], hidden: [] }, 1000), spec, { maxSteps: 5, budget: new Budget(100), signal: time.signal });
+    s.close();
+    return [r.stop, r.error];
+  };
+  assert.deepEqual(await run((stop, res) => { res.writeHead(529, { 'retry-after': '30' }).end('{}', () => setTimeout(stop, 500)); }), ['infra_error', 'The time limit passed while trying again. HTTP 529']);
+  assert.deepEqual(await run((stop) => stop()), ['timeout', undefined]);
+});
+
 test('Claude Code runner reads the CLI result and its failures', async () => {
   const fake = async (name: string, script: string) => {
     const file = path.join(dir, name);
