@@ -94,6 +94,12 @@ function checkUsage(command: string, extra: string[], given: string[]): void {
 /** The command, read leniently, so that it is known even when the rest of the line is rejected. */
 const commandName = (): string | undefined => parseArgs({ allowPositionals: true, strict: false, options: OPTIONS }).positionals[0];
 
+// When what reads the output goes away, as in `run ... | head`, the work goes on without it: a run that has been paid for
+// is still saved, and the gate still exits with its own code instead of the 1 of a crash, which would mean a regression.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (error: NodeJS.ErrnoException) => { if (error.code !== 'EPIPE') throw error; });
+}
+
 async function main(): Promise<void> {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: OPTIONS });
   const command = positionals[0];

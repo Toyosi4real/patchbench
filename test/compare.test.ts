@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -201,6 +201,11 @@ test('the compare command reads run folders and exits with the gate result', asy
   assert.equal(JSON.parse(await fs.readFile(path.join(dir, 'cli.json'), 'utf8')).verdict, 'regression');
   assert.match(await fs.readFile(path.join(dir, 'cli.md'), 'utf8'), /\*\*FAIL\.\*\*/);
   assert.equal((await cli(bad, good)).code, 0);
+  // Whatever read the output may be gone. The verdict still stands.
+  const unread = spawn(process.execPath, [path.join(PROJECT_ROOT, 'src/cli.ts'), 'compare', bad, good, '--html', path.join(dir, 'unread.html')], { stdio: ['ignore', 'pipe', 'inherit'] });
+  unread.stdout.destroy();
+  assert.equal(await new Promise((resolve) => unread.on('close', resolve)), 0);
+  await fs.access(path.join(dir, 'unread.html'));
   assert.equal((await cli(good, path.join(good, 'results.jsonl'))).code, 2);
   assert.deepEqual([(await cli(good, good)).code, (await cli(good, bad, '--max-drop', '100')).code], [2, 0]);
   const missing = await cli(good, path.join(dir, 'nowhere'));
