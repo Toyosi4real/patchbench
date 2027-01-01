@@ -181,6 +181,13 @@ test('OpenAI-compatible client says when nothing is listening at the address it 
     { message: `Gave up after 5 attempts. Nothing answers at ${baseUrl}. Is the server running?` });
 });
 
+test('OpenAI-compatible client explains a reply that is a web page, without asking again', async () => {
+  const s = await serve((_b, _n, res) => { res.end('<!doctype html><title>Welcome</title>'); });
+  await assert.rejects(new OpenAICompatibleConversation({ ...spec, baseUrl: s.url }, 's', 'p', 1).next(null, new AbortController().signal), /did not reply in the Chat Completions format\. Check baseUrl \(http:.*It sent: <!doctype html>/);
+  assert.equal(s.bodies.length, 1);
+  s.close();
+});
+
 test('OpenAI-compatible client reads an error sent inside a 200 response, and retries one that may pass', async () => {
   const json = (res: http.ServerResponse, body: object) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body)); };
   const busy = await serve((_b, n, res) => json(res, n === 1 ? { error: { message: 'upstream is overloaded', code: 529 } } : { choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] }));

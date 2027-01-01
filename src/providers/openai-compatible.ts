@@ -40,6 +40,16 @@ export function parseToolCall(call: WireToolCall): ToolCall {
   }
 }
 
+/** A web page with status 200 is what a wrong address usually returns, and asking again would return it again. */
+function parseReply(text: string, baseUrl: string): WireResponse {
+  let reply: unknown;
+  try { reply = JSON.parse(text); } catch { /* reported below */ }
+  if (typeof reply === 'object' && reply !== null) return reply;
+  // Anything else may be a reply that was cut short, which is worth another try.
+  const Kind = text.trimStart().startsWith('<') ? FatalError : Error;
+  throw new Kind(`The server did not reply in the Chat Completions format. Check baseUrl (${baseUrl}), which usually ends in /v1. It sent: ${text.trim().slice(0, 200) || 'nothing'}`);
+}
+
 /** A refused connection to localhost, tried over IPv4 and IPv6, arrives as an error with an empty message. */
 function connectionProblem(error: unknown, baseUrl: string): string {
   const { code, message } = error as NodeJS.ErrnoException;
@@ -98,7 +108,7 @@ export class OpenAICompatibleConversation implements Conversation {
         const response = await post(`${this.#spec.baseUrl!.replace(/\/$/, '')}/chat/completions`, { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) }, text, signal);
         let { status } = response;
         if (status >= 200 && status < 300) {
-          const reply = JSON.parse(response.text) as WireResponse;
+          const reply = parseReply(response.text, this.#spec.baseUrl!);
           if (!reply.error || reply.choices?.length) return reply;
           const detail = typeof reply.error === 'string' ? { message: reply.error } : reply.error;
           status = Number(detail.code) || 502;
