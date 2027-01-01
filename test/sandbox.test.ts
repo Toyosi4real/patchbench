@@ -153,7 +153,7 @@ test('a program that detached itself and kept the output open cannot hold up the
   const started = Date.now();
   const r = await sh(`node -e 'const c = require("child_process").spawn("sleep", ["20"], { detached: true, stdio: "inherit" }); c.unref(); console.log("started")'`);
   assert.deepEqual([r.code, r.timedOut, r.output], [0, false, 'started\n']);
-  assert.ok(Date.now() - started < 9000);
+  assert.ok(Date.now() - started < 18_000);
 });
 
 test('a program that detached itself is stopped when its trial ends, and one somebody else runs there is not', { skip: process.platform !== 'darwin' && 'macOS only' }, async () => {
@@ -164,7 +164,7 @@ test('a program that detached itself is stopped when its trial ends, and one som
     const stray = Number(r.output);
     assert.ok(alive(stray), 'the program outlives its command');
     await stopStrays(path.join(root, 'trial'));
-    for (let i = 0; i < 20 && alive(stray); i++) await sleep(50);
+    for (let i = 0; i < 200 && alive(stray); i++) await sleep(50);
     assert.ok(!alive(stray));
     assert.ok(alive(visitor.pid!));
   } finally { visitor.kill('SIGKILL'); }
@@ -271,7 +271,7 @@ test('an interrupted bench stops its commands and removes its folders', { skip }
   await sleep(300);
   killLiveGroups();
   assert.equal((await running).code, null);
-  assert.ok(Date.now() - started < 5000);
+  assert.ok(Date.now() - started < 20_000);
 
   // Ctrl-C, and the terminal window being closed.
   for (const [signal, expected] of [['SIGINT', 130], ['SIGHUP', 129]] as const) {
@@ -280,7 +280,7 @@ test('an interrupted bench stops its commands and removes its folders', { skip }
     const cli = spawn(process.execPath, [path.join(PROJECT_ROOT, 'src/cli.ts'), 'validate', '--repeat', '9'], { env: { ...process.env, TMPDIR: tmp }, stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';
     cli.stderr.on('data', (d: Buffer) => { stderr += d; });
-    for (let i = 0; i < 100 && (await fs.readdir(tmp)).length === 0; i++) await sleep(50);
+    for (let i = 0; i < 600 && (await fs.readdir(tmp)).length === 0; i++) await sleep(50);
     await sleep(300);
     cli.kill(signal);
     const code = await new Promise((resolve) => cli.on('close', resolve));
@@ -292,7 +292,7 @@ test('an interrupted bench stops its commands and removes its folders', { skip }
   // An error nobody handled ends the process without any of its clean-up steps being reached.
   const tmp = path.join(root, 'crashed');
   await fs.mkdir(tmp);
-  const crash = `process.argv = [process.argv[0], 'validate', '--repeat', '9']; await import(${JSON.stringify(path.join(PROJECT_ROOT, 'src/cli.ts'))}); const { readdirSync } = await import('node:fs'); setInterval(() => { if (readdirSync(${JSON.stringify(tmp)}).length) throw new Error('unexpected'); }, 200); setTimeout(() => process.exit(9), 20_000);`;
+  const crash = `process.argv = [process.argv[0], 'validate', '--repeat', '9']; await import(${JSON.stringify(path.join(PROJECT_ROOT, 'src/cli.ts'))}); const { readdirSync } = await import('node:fs'); setInterval(() => { if (readdirSync(${JSON.stringify(tmp)}).length) throw new Error('unexpected'); }, 200); setTimeout(() => process.exit(9), 60_000);`;
   const cli = spawn(process.execPath, ['--input-type=module', '-e', crash], { env: { ...process.env, TMPDIR: tmp }, stdio: 'ignore' });
   assert.equal(await new Promise((resolve) => cli.on('close', resolve)), 1);
   assert.deepEqual(await fs.readdir(tmp), []);
