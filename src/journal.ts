@@ -49,6 +49,14 @@ async function writeWhole(file: string, text: string): Promise<void> {
   await fs.rename(`${file}.tmp`, file);
 }
 
+/** The text of a file, or null when there is none. Any other failure is an error: taken for "nothing there", finished trials would be paid for again. */
+async function readIfPresent(file: string): Promise<string | null> {
+  return await fs.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw new Error(`${file} exists but cannot be read: ${error.message}`);
+  });
+}
+
 const parseManifest = (file: string, text: string): Manifest => {
   try { return JSON.parse(text) as Manifest; } catch {
     throw new Error(`${file} is damaged and cannot be read. Restore it, or use a new --run name.`);
@@ -86,7 +94,7 @@ export class Journal {
   async open(manifest: Manifest): Promise<void> {
     await fs.mkdir(path.join(this.dir, 'traces'), { recursive: true });
     const file = path.join(this.dir, 'manifest.json');
-    const existing = await fs.readFile(file, 'utf8').catch(() => null);
+    const existing = await readIfPresent(file);
     const earlier = existing === null ? null : parseManifest(file, existing);
     if (earlier && fingerprint(earlier) !== fingerprint(manifest)) {
       throw new Error(`${whatChanged(earlier, manifest)} since this run started. Use a new --run name so results stay comparable.`);
@@ -128,7 +136,7 @@ export class Journal {
 
   /** Every attempt ever recorded, including retried infrastructure errors. Used for spend. */
   async attempts(): Promise<TrialResult[]> {
-    return parseResults(await fs.readFile(path.join(this.dir, 'results.jsonl'), 'utf8').catch(() => ''));
+    return parseResults(await readIfPresent(path.join(this.dir, 'results.jsonl')) ?? '');
   }
 
   /** The latest attempt for each trial. */

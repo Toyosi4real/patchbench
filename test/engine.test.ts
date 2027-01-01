@@ -369,6 +369,18 @@ test('a manifest or trace cut short by an interruption is handled, and none is l
   await assert.rejects(journal.open(manifest()), /manifest\.json is damaged .* new --run name/);
 });
 
+test('saved results that cannot be read are an error, not an empty run that would be paid for again', async () => {
+  const journal = new Journal(path.join(dir, 'unreadable'));
+  assert.deepEqual(await journal.attempts(), []);
+  await journal.open(manifest());
+  // A folder in its place fails to open in the same way as a file without read permission, for every user.
+  await fs.mkdir(path.join(journal.dir, 'results.jsonl'));
+  await assert.rejects(journal.attempts(), /results\.jsonl exists but cannot be read/);
+  const other = new Journal(path.join(dir, 'unreadable-manifest'));
+  await fs.mkdir(path.join(other.dir, 'manifest.json'), { recursive: true });
+  await assert.rejects(other.open(manifest()), /manifest\.json exists but cannot be read/);
+});
+
 test('a run in progress cannot be started again, and a claim left by a crash is taken over', async () => {
   const journal = new Journal(path.join(dir, 'locked'));
   const release = await journal.lock();
