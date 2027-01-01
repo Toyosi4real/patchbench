@@ -146,7 +146,7 @@ A misspelled setting is an error, not a silent default, and so is a setting the 
 1. The starting code is copied to a new temporary folder.
 2. The model reads, edits and runs code there, using five simple tools. Every API model gets the same tools and prompt.
 3. Its source files are copied to a second, clean folder. The original tests and the hidden tests are added there, and everything is run. If the code loops forever or uses up all memory, the tests it kept from reporting are run again one at a time, so the result names the test at fault. Such a trial is never counted as solved.
-4. The result, every step and every changed file are saved.
+4. The result and every changed file are saved. So is every step an API model took; for Claude Code, only its final reply is.
 
 ## Design decisions
 
