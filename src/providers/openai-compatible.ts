@@ -85,6 +85,11 @@ export class OpenAICompatibleConversation implements Conversation {
     }, signal);
     const choice = body.choices?.[0];
     if (!choice) throw new Error('Response had no choices');
+    const { pricing } = this.#spec;
+    // Counted as nothing, the spending limit would never be reached.
+    if (body.usage?.prompt_tokens === undefined && pricing && (pricing.input > 0 || pricing.output > 0)) {
+      throw new Error('The server does not say how many tokens a reply used, so the spending limit cannot work. If it costs nothing, set its prices to 0');
+    }
     this.#messages.push({ role: 'assistant', ...choice.message });
     const calls = choice.message.tool_calls ?? [];
     const cached = body.usage?.prompt_tokens_details?.cached_tokens ?? 0;

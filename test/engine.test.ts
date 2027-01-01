@@ -28,6 +28,8 @@ after(() => fs.rm(dir, { recursive: true, force: true }));
 
 const pricing = { input: 1, output: 10 };
 const spec: ModelSpec = { id: 'm', provider: 'anthropic', model: 'm', pricing };
+/** A model on a local server, which costs nothing and need not report its tokens. */
+const free: ModelSpec = { ...spec, pricing: { input: 0, output: 0 } };
 const turn = (t: Partial<ModelTurn>): ModelTurn => ({ text: '', toolCalls: [], stop: 'end', usage: { ...zeroUsage(), output: 100_000 }, servedModel: 'm', ...t });
 const read = { id: 'c1', name: 'read_file', input: { path: 'f.txt' } };
 
@@ -133,7 +135,7 @@ test('OpenAI-compatible client retries, parses tools and keeps history', async (
       ? { model: 'served', choices: [{ finish_reason: 'tool_calls', message: { content: null, tool_calls: [{ id: 'a', type: 'function', function: { name: 'read_file', arguments: '{"path":"x"}' } }, { id: 'b', type: 'function', function: { name: 'read_file', arguments: '{bad' } }] } }], usage: { prompt_tokens: 10, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 4 } } }
       : { choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] }));
   });
-  const c = new OpenAICompatibleConversation({ ...spec, baseUrl: s.url }, 'sys', 'go', 1);
+  const c = new OpenAICompatibleConversation({ ...free, baseUrl: s.url }, 'sys', 'go', 1);
   const signal = new AbortController().signal;
   const first = await c.next(null, signal);
   assert.deepEqual(first.toolCalls[0], { id: 'a', name: 'read_file', input: { path: 'x' } });
@@ -153,7 +155,7 @@ test('a trial that ran out of time while the provider was failing is an outage, 
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ choices: [{ finish_reason: 'tool_calls', message: { content: null, tool_calls: [{ id: 'a', type: 'function', function: { name: 'list_files', arguments: '{}' } }] } }] }));
   });
-  const run = (signal: AbortSignal) => runAgent(new OpenAICompatibleConversation({ ...spec, baseUrl: s.url }, 's', 'p', 1), new ToolBox({ writable: [dir], hidden: [] }, 1000), spec, { maxSteps: 5, budget: new Budget(100), signal });
+  const run = (signal: AbortSignal) => runAgent(new OpenAICompatibleConversation({ ...free, baseUrl: s.url }, 's', 'p', 1), new ToolBox({ writable: [dir], hidden: [] }, 1000), spec, { maxSteps: 5, budget: new Budget(100), signal });
   const outage = await run(timeUp.signal);
   assert.deepEqual([outage.stop, outage.stepCount], ['infra_error', 1]);
   assert.match(outage.error!, /The time limit passed while waiting to try again\. HTTP 429: slow down/);
@@ -161,19 +163,19 @@ test('a trial that ran out of time while the provider was failing is an outage, 
   // The same holds when the time runs out during the new attempt.
   const again = new AbortController();
   const stuck = await serve((_b, n, res) => { if (n === 1) res.writeHead(503).end('down'); else again.abort(); });
-  const retried = await runAgent(new OpenAICompatibleConversation({ ...spec, baseUrl: stuck.url }, 's', 'p', 1), new ToolBox({ writable: [dir], hidden: [] }, 1000), spec, { maxSteps: 5, budget: new Budget(100), signal: again.signal });
+  const retried = await runAgent(new OpenAICompatibleConversation({ ...free, baseUrl: stuck.url }, 's', 'p', 1), new ToolBox({ writable: [dir], hidden: [] }, 1000), spec, { maxSteps: 5, budget: new Budget(100), signal: again.signal });
   assert.deepEqual([retried.stop, retried.error], ['infra_error', 'The time limit passed while trying again. HTTP 503: down']);
   stuck.close();
   // A model that is only slow to answer still runs out of its own time.
   const slow = await serve(() => {});
-  const late = await runAgent(new OpenAICompatibleConversation({ ...spec, baseUrl: slow.url }, 's', 'p', 1), new ToolBox({ writable: [dir], hidden: [] }, 1000), spec, { maxSteps: 5, budget: new Budget(100), signal: AbortSignal.timeout(200) });
+  const late = await runAgent(new OpenAICompatibleConversation({ ...free, baseUrl: slow.url }, 's', 'p', 1), new ToolBox({ writable: [dir], hidden: [] }, 1000), spec, { maxSteps: 5, budget: new Budget(100), signal: AbortSignal.timeout(200) });
   assert.equal(late.stop, 'timeout');
   slow.close();
 });
 
 test('OpenAI-compatible client does not retry a rejected request', async () => {
   const s = await serve((_b, n, res) => { if (n === 1) res.writeHead(401).end('no key'); else res.writeHead(301, { location: 'https://new.example/v1/chat/completions' }).end(); });
-  const ask = () => new OpenAICompatibleConversation({ ...spec, baseUrl: s.url }, 's', 'p', 1).next(null, new AbortController().signal);
+  const ask = () => new OpenAICompatibleConversation({ ...free, baseUrl: s.url }, 's', 'p', 1).next(null, new AbortController().signal);
   await assert.rejects(ask(), /401/);
   await assert.rejects(ask(), /HTTP 301: the server has moved\. Set baseUrl so that requests go to https:\/\/new\.example\/v1/);
   assert.equal(s.bodies.length, 2);
@@ -185,13 +187,21 @@ test('OpenAI-compatible client says when nothing is listening at the address it 
   await new Promise((resolve) => { s.close(); setTimeout(resolve, 50); });
   // By name, so that both address families are tried, which is where the system's own message is empty.
   const baseUrl = s.url.replace('127.0.0.1', 'localhost');
-  await assert.rejects(new OpenAICompatibleConversation({ ...spec, baseUrl }, 's', 'p', 1).next(null, new AbortController().signal),
+  await assert.rejects(new OpenAICompatibleConversation({ ...free, baseUrl }, 's', 'p', 1).next(null, new AbortController().signal),
     { message: `Gave up after 5 attempts. Nothing answers at ${baseUrl}. Is the server running?` });
+});
+
+test('a server that charges but does not report tokens is refused, since the spending limit could not work', async () => {
+  const s = await serve((_b, _n, res) => { res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] })); });
+  const ask = (model: ModelSpec) => new OpenAICompatibleConversation({ ...model, baseUrl: s.url }, 's', 'p', 1).next(null, new AbortController().signal);
+  await assert.rejects(ask(spec), /does not say how many tokens a reply used, so the spending limit cannot work/);
+  assert.equal((await ask(free)).text, 'ok');
+  s.close();
 });
 
 test('OpenAI-compatible client explains a reply that is a web page, without asking again', async () => {
   const s = await serve((_b, _n, res) => { res.end('<!doctype html><title>Welcome</title>'); });
-  await assert.rejects(new OpenAICompatibleConversation({ ...spec, baseUrl: s.url }, 's', 'p', 1).next(null, new AbortController().signal), /did not reply in the Chat Completions format\. Check baseUrl \(http:.*It sent: <!doctype html>/);
+  await assert.rejects(new OpenAICompatibleConversation({ ...free, baseUrl: s.url }, 's', 'p', 1).next(null, new AbortController().signal), /did not reply in the Chat Completions format\. Check baseUrl \(http:.*It sent: <!doctype html>/);
   assert.equal(s.bodies.length, 1);
   s.close();
 });
@@ -199,11 +209,11 @@ test('OpenAI-compatible client explains a reply that is a web page, without aski
 test('OpenAI-compatible client reads an error sent inside a 200 response, and retries one that may pass', async () => {
   const json = (res: http.ServerResponse, body: object) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body)); };
   const busy = await serve((_b, n, res) => json(res, n === 1 ? { error: { message: 'upstream is overloaded', code: 529 } } : { choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] }));
-  assert.equal((await new OpenAICompatibleConversation({ ...spec, baseUrl: busy.url }, 's', 'p', 1).next(null, new AbortController().signal)).text, 'ok');
+  assert.equal((await new OpenAICompatibleConversation({ ...free, baseUrl: busy.url }, 's', 'p', 1).next(null, new AbortController().signal)).text, 'ok');
   assert.equal(busy.bodies.length, 2);
   busy.close();
   const refused = await serve((_b, _n, res) => json(res, { error: { message: 'model not found', code: 404 } }));
-  await assert.rejects(new OpenAICompatibleConversation({ ...spec, baseUrl: refused.url }, 's', 'p', 1).next(null, new AbortController().signal), /The server reported an error \(404\): model not found/);
+  await assert.rejects(new OpenAICompatibleConversation({ ...free, baseUrl: refused.url }, 's', 'p', 1).next(null, new AbortController().signal), /The server reported an error \(404\): model not found/);
   assert.equal(refused.bodies.length, 1);
   refused.close();
 });
@@ -212,7 +222,7 @@ test('OpenAI-compatible client sends the key it was told to use, and says when i
   const seen: (string | undefined)[] = [];
   const server = http.createServer((req, res) => { seen.push(req.headers.authorization); req.resume(); res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] })); });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve).unref());
-  const keyed = { ...spec, baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}`, apiKeyEnv: 'PATCHBENCH_TEST_KEY' };
+  const keyed = { ...free, baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}`, apiKeyEnv: 'PATCHBENCH_TEST_KEY' };
   delete process.env.PATCHBENCH_TEST_KEY;
   assert.throws(() => new OpenAICompatibleConversation(keyed, 's', 'p'), /m: the environment variable PATCHBENCH_TEST_KEY \(apiKeyEnv\) is not set/);
   process.env.PATCHBENCH_TEST_KEY = 'not-a-real-key';
