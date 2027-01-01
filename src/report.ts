@@ -87,7 +87,7 @@ export const pointSize = (x: number): string => {
 };
 /** The same with its direction, such as +14. */
 export const points = (x: number): string => `${pointSize(x) === '0' ? '' : x > 0 ? '+' : '-'}${pointSize(x)}`;
-export const dollars = (x: number | null): string => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.01 ? `$${x.toFixed(4)}` : `$${x.toFixed(2)}`);
+export const dollars = (x: number | null): string => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.01 ? `$${x.toFixed(4)}` : x < 0.1 ? `$${x.toFixed(3)}` : `$${x.toFixed(2)}`);
 
 /** What a run has cost. An agent stopped before it could report its cost may have spent money all the same. */
 export const spentLine = (spent: number, unpriced: number): string => (unpriced

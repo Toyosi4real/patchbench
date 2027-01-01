@@ -14,7 +14,7 @@ import { Budget, requestCost } from '../src/pricing.ts';
 import { AnthropicConversation } from '../src/providers/anthropic.ts';
 import { claudeCodeArgs, runClaudeCode } from '../src/providers/claude-code.ts';
 import { OpenAICompatibleConversation } from '../src/providers/openai-compatible.ts';
-import { buildReport, embedJson, markdownReport, textReport } from '../src/report.ts';
+import { buildReport, dollars, embedJson, markdownReport, textReport } from '../src/report.ts';
 import { forEachLimit } from '../src/limit.ts';
 import { planJobs } from '../src/runner.ts';
 import { comparePaired, wilson } from '../src/stats.ts';
@@ -402,6 +402,10 @@ test('a rate is shown as 100% only when every trial was solved, and as 0% only w
   const report = buildReport(manifest({ config }), trials.flatMap((n) => [result('all', 't1', n, 'solved'), result('most', 't1', n, n === 1 ? 'failed' : 'solved'), result('rare', 't1', n, n === 1 ? 'solved' : 'failed'), result('none', 't1', n, 'failed')]));
   assert.deepEqual(textReport(report).split('\n').slice(1, 5).map((line) => line.split(/\s+/).slice(0, 2)), [['all', '100%'], ['most', '99%'], ['rare', '1%'], ['none', '0%']]);
   assert.match(markdownReport(report), /\| most \| 299 of 300 \| 99% \(/);
+});
+
+test('small costs keep enough digits to tell two models apart', () => {
+  assert.deepEqual([null, 0, 0.0042, 0.011, 0.014, 0.075, 1.234].map(dollars), ['n/a', '$0', '$0.0042', '$0.011', '$0.014', '$0.075', '$1.23']);
 });
 
 test('a p-value too small to print is given as a bound, not as zero', () => {
