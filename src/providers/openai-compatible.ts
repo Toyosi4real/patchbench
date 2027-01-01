@@ -15,7 +15,7 @@ interface WireResponse {
 
 const MAX_ATTEMPTS = 5;
 
-interface Reply { status: number; retryAfter: string | undefined; text: string }
+interface Reply { status: number; retryAfter: string | undefined; movedTo: string | undefined; text: string }
 
 /**
  * Not fetch, which gives up when a reply takes more than five minutes to begin. A large local model can take
@@ -27,7 +27,7 @@ function post(url: string, headers: Record<string, string>, body: string, signal
     request(url, { method: 'POST', headers: { ...headers, 'content-length': Buffer.byteLength(body) }, signal }, (response) => {
       let text = '';
       response.setEncoding('utf8').on('data', (chunk: string) => { text += chunk; }).on('error', reject)
-        .on('end', () => resolve({ status: response.statusCode!, retryAfter: response.headers['retry-after'], text }));
+        .on('end', () => resolve({ status: response.statusCode!, retryAfter: response.headers['retry-after'], movedTo: response.headers.location, text }));
     }).on('error', reject).end(body);
   });
 }
@@ -114,7 +114,8 @@ export class OpenAICompatibleConversation implements Conversation {
           status = Number(detail.code) || 502;
           failure = `The server reported an error${Number(detail.code) ? ` (${detail.code})` : ''}: ${String(detail.message ?? JSON.stringify(detail)).slice(0, 400)}`;
         } else {
-          failure = `HTTP ${status}: ${response.text.slice(0, 400)}`;
+          // The key goes only to the address in the config, so a redirect is reported and not followed.
+          failure = `HTTP ${status}: ${status < 400 && response.movedTo ? `the server has moved. Set baseUrl so that requests go to ${response.movedTo}` : response.text.slice(0, 400)}`;
         }
         if (status !== 429 && status !== 408 && status < 500) throw new FatalError(failure);
         retryAfterMs = Number(response.retryAfter ?? 0) * 1000 || 0;

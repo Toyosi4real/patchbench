@@ -172,9 +172,11 @@ test('a trial that ran out of time while the provider was failing is an outage, 
 });
 
 test('OpenAI-compatible client does not retry a rejected request', async () => {
-  const s = await serve((_b, _n, res) => { res.writeHead(401).end('no key'); });
-  await assert.rejects(new OpenAICompatibleConversation({ ...spec, baseUrl: s.url }, 's', 'p', 1).next(null, new AbortController().signal), /401/);
-  assert.equal(s.bodies.length, 1);
+  const s = await serve((_b, n, res) => { if (n === 1) res.writeHead(401).end('no key'); else res.writeHead(301, { location: 'https://new.example/v1/chat/completions' }).end(); });
+  const ask = () => new OpenAICompatibleConversation({ ...spec, baseUrl: s.url }, 's', 'p', 1).next(null, new AbortController().signal);
+  await assert.rejects(ask(), /401/);
+  await assert.rejects(ask(), /HTTP 301: the server has moved\. Set baseUrl so that requests go to https:\/\/new\.example\/v1/);
+  assert.equal(s.bodies.length, 2);
   s.close();
 });
 
