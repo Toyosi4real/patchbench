@@ -107,6 +107,15 @@ test('tasks that cannot be paired are left out, with the reason', () => {
   assert.deepEqual([none.verdict, none.pairs[0]!.overall, exitCode(none)], ['incomparable', null, 2]);
 });
 
+test('a trial that could not run does not hide or change what the scored trials cost', () => {
+  const failed = (costUsd: number | null): TrialResult => ({ ...run('x', { t1: [0, 1] }).sources[0]!.results[0]!, key: 'm__t1__9', trial: 9, outcome: 'infra_error', stop: 'infra_error', tests: [], costUsd });
+  for (const cost of [null, 4]) {
+    const [pair] = compareRuns(run('before', each(2, [2, 2])), run('after', each(2, [1, 2]), { extra: [failed(cost)] })).pairs;
+    assert.deepEqual([pair!.baseline.costPerSolve, pair!.candidate.costPerSolve, pair!.candidate.unscored], [0.5, 1, 1]);
+    assert.equal(pair!.tasks.find((t) => t.taskId === 't1')!.candidate.costUsd, 1);
+  }
+});
+
 test('differences in harness settings and unverifiable runs are called out', () => {
   const tasks = each(6, [3, 3]);
   const changed = compareRuns(run('before', tasks), run('after', tasks, { config: config({ maxSteps: 80, trialTimeoutSec: 60, concurrency: 8, trials: 5 }) })).pairs[0]!;

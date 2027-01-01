@@ -188,7 +188,7 @@ function taskSide(results: TrialResult[]): TaskSide {
     solved: scored.filter((r) => r.outcome === 'solved').length, scored: scored.length, unscored: results.length - scored.length,
     marks: results.map((r) => (!isScored(r) ? 'none' : r.outcome === 'solved' ? 'solved' : 'miss')),
     medianSeconds: scored.length ? quantile(scored.map((r) => r.durationMs), 0.5) / 1000 : null,
-    costUsd: results.length && results.every((r) => r.costUsd !== null) ? results.reduce((sum, r) => sum + r.costUsd!, 0) : null,
+    costUsd: scored.length && scored.every((r) => r.costUsd !== null) ? scored.reduce((sum, r) => sum + r.costUsd!, 0) : null,
   };
 }
 
@@ -197,7 +197,7 @@ function summarise(modelId: string, model: string | null, views: TaskView[]): Si
   const scored = all.filter(isScored);
   const solved = scored.filter((r) => r.outcome === 'solved').length;
   const rates = views.map((v) => taskSide(v.results)).filter((t) => t.scored > 0).map((t) => t.solved / t.scored);
-  const costUsd = all.length && all.every((r) => r.costUsd !== null) ? all.reduce((sum, r) => sum + r.costUsd!, 0) : null;
+  const costUsd = scored.length && scored.every((r) => r.costUsd !== null) ? scored.reduce((sum, r) => sum + r.costUsd!, 0) : null;
   return {
     modelId, model, solved, scored: scored.length, unscored: all.length - scored.length,
     rate: rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null,
