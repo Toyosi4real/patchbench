@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -50,7 +50,11 @@ export async function withTempRoot<T>(fn: (root: string) => Promise<T>): Promise
 export function abandon(): void {
   killLiveGroups();
   for (const root of tempRoots) {
-    try { rmSync(root, { recursive: true, force: true }); } catch { /* left for the system to clear */ }
+    // A command that is still ending can write a last file while its folder is being deleted, so this may take a few tries.
+    for (let attempt = 0; attempt < 20 && existsSync(root); attempt++) {
+      if (attempt) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+      try { rmSync(root, { recursive: true, force: true }); } catch { /* tried again, and in the end left for the system to clear */ }
+    }
   }
 }
 
