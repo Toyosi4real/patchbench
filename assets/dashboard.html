@@ -240,7 +240,7 @@ function detail(model, task, results) {
   $('trials').replaceChildren(...results.map((r) => {
     const trace = data.traces[r.key];
     const passed = r.tests.filter((t) => t.passed).length;
-    const node = el('details', {}, el('summary', {}, el('strong', {}, `Trial ${r.trial}`), el('strong', { class: r.outcome === 'solved' ? 'pass' : 'fail' }, LABELS[r.outcome]), el('span', {}, `${passed} of ${many(r.tests.length, 'test')} passed, ${STOPS[r.stop]}, ${(r.durationMs / 1000).toFixed(1)}s, ${usd(r.costUsd)}`)));
+    const node = el('details', {}, el('summary', {}, el('strong', {}, `Trial ${r.trial}`), el('strong', { class: r.outcome === 'solved' ? 'pass' : scored(r) ? 'fail' : 'soft' }, LABELS[r.outcome]), el('span', {}, `${r.tests.length ? `${passed} of ${many(r.tests.length, 'test')} passed` : 'Not graded'}, ${STOPS[r.stop]}, ${(r.durationMs / 1000).toFixed(1)}s, ${usd(r.costUsd)}`)));
     node.addEventListener('toggle', () => {
       if (!node.open || node.dataset.ready) return;
       node.dataset.ready = '1';
@@ -248,7 +248,7 @@ function detail(model, task, results) {
       node.append(inner);
       if (r.error) inner.append(el('p', { class: 'fail' }, r.error));
       if (r.touchedTests) inner.append(el('p', {}, 'The model changed the test files. Those changes were discarded before grading.'));
-      inner.append(el('h3', {}, 'Tests'), el('ul', {}, ...r.tests.toSorted((a, b) => a.passed - b.passed).map((t) => el('li', {}, el('span', { class: t.passed ? 'pass' : 'fail' }, t.passed ? 'Passed ' : 'Failed '), `${t.name} (${t.suite})`, t.error ? el('pre', {}, t.error) : null))));
+      if (r.tests.length) inner.append(el('h3', {}, 'Tests'), el('ul', {}, ...r.tests.toSorted((a, b) => a.passed - b.passed).map((t) => el('li', {}, el('span', { class: t.passed ? 'pass' : 'fail' }, t.passed ? 'Passed ' : 'Failed '), `${t.name} (${t.suite})`, t.error ? el('pre', {}, t.error) : null))));
       if (!trace) return;
       inner.append(el('h3', {}, 'Files changed'), ...(trace.changes.length ? trace.changes.map((c, i) => change(c, i === 0)) : [el('p', { class: 'soft' }, 'None')]));
       inner.append(el('h3', {}, 'Steps'), ...trace.steps.map((s, i) => el('details', {}, el('summary', {}, `Step ${i + 1}: ${s.tools.map((t) => t.name).join(', ') || 'reply'}`), s.text ? el('pre', {}, s.text) : null, ...s.tools.flatMap((t) => [el('p', { class: 'soft' }, `${t.name}, ${t.ms} ms${t.isError ? ', error' : ''}`), el('pre', {}, t.input), el('pre', {}, t.output)]))));

@@ -100,6 +100,10 @@ test('the dashboard does not round one miss in 300 trials up to 100%', async () 
 test('the dashboard still draws when nothing was scored, and when there are only controls', async () => {
   const outage = await dashboard('outage', [trial('lab-swift', 'tricky', 1, 'infra_error', { stop: 'infra_error', tests: [], costUsd: null, error: 'HTTP 503' })]);
   assert.equal(outage.byId('finding').textContent, 'No trial could be scored');
+  // Opened, it shows the provider's error and no empty list of tests.
+  outage.byId('wall').all('button')[0]!.fire('click');
+  assert.match(outage.byId('trials').textContent, /^Trial 1Could not runNot graded, provider error, .*HTTP 503/);
+  assert.ok(!outage.byId('trials').all('h3').some((h) => h.textContent === 'Tests'));
   assert.match(outage.byId('legend').textContent, /^Not scored$/);
   const config = parseConfig({ maxCostUsd: 1, trials: 1, models: [{ id: 'null', provider: 'scripted', model: 'null' }] });
   const controls = await dashboard('controls', [trial('null', 'tricky', 1, 'no_change', { costUsd: null })], { config });
