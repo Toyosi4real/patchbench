@@ -80,6 +80,11 @@ export function buildReport(manifest: Manifest, results: TrialResult[]): Report 
 const percent = (x: number): string => `${Math.round(x * 100)}%`;
 export const dollars = (x: number | null): string => (x === null ? 'n/a' : x === 0 ? '$0' : x < 0.01 ? `$${x.toFixed(4)}` : `$${x.toFixed(2)}`);
 
+/** What a run has cost. An agent stopped before it could report its cost may have spent money all the same. */
+export const spentLine = (spent: number, unpriced: number): string => (unpriced
+  ? `Spent so far: at least ${dollars(spent)}. ${unpriced} ${unpriced === 1 ? 'trial' : 'trials'} ended without reporting a cost, which the spending limit cannot count.`
+  : `Spent so far: ${dollars(spent)}`);
+
 /** One sentence for a run that is not finished, or null. */
 export function unfinished({ progress: { planned, scored, notRun, notScored } }: Report): string | null {
   if (scored === planned) return null;

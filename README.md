@@ -163,7 +163,7 @@ A misspelled setting is an error, not a silent default, and so is a setting the 
 - The tasks are public, so future models may have seen them.
 - Tests run in the same process as the code they check. Code written specifically to forge this bench's results could do so; saved traces make that visible, not impossible.
 - `claude-code` rows use that product's own prompt and tools, without a shell. Compare them with each other, not with API rows. They are confined by Claude Code's restricted mode, not by this project's sandbox.
-- The spending limit is checked between requests, so requests already in progress can go slightly past it. Claude Code enforces its own limit, so its trials running at once are each given a share of what is left; one that uses up its share is left unscored and tried again when the run continues. Costs are estimates from token counts.
+- The spending limit is checked between requests, so requests already in progress can go slightly past it. Claude Code enforces its own limit, so its trials running at once are each given a share of what is left; one that uses up its share is left unscored and tried again when the run continues. One that runs out of time is stopped before it can report its cost, so the total is then shown as "at least". Costs are estimates from token counts.
 
 ## Add a task
 

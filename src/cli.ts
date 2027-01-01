@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { compareRuns, exitCode, loadSide, markdownCompare, textCompare, writeCompareDashboard } from './compare.ts';
 import { loadConfig } from './config.ts';
 import { Journal } from './journal.ts';
-import { buildReport, dollars, markdownReport, textReport, writeDashboard } from './report.ts';
+import { buildReport, markdownReport, spentLine, textReport, writeDashboard } from './report.ts';
 import { abandon, runBench } from './runner.ts';
 import { detectSandbox } from './sandbox.ts';
 import { loadTasks, parseTaskFilter, PROJECT_ROOT } from './tasks.ts';
@@ -129,9 +129,9 @@ async function main(): Promise<void> {
       if (!values.config) throw new Error('run needs --config <file>');
       if (!detectSandbox()) throw new Error('No sandbox available. Use macOS, or install bubblewrap (bwrap) on Linux.');
       const name = values.run ?? path.basename(values.config, '.json');
-      const { spent, notStarted, errors } = await runBench(name, runDirectory(name), await loadConfig(values.config), await loadTasks(taskFilter), console.log);
+      const { spent, unpriced, notStarted, errors } = await runBench(name, runDirectory(name), await loadConfig(values.config), await loadTasks(taskFilter), console.log);
       await report(name, values);
-      console.log(`Spent so far: ${dollars(spent)}`);
+      console.log(spentLine(spent, unpriced));
       if (notStarted || errors) process.exitCode = 2;
       return;
     }

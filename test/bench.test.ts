@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import { gradeStart } from '../src/baseline.ts';
 import { parseConfig } from '../src/config.ts';
 import { Journal } from '../src/journal.ts';
-import { buildReport } from '../src/report.ts';
+import { buildReport, spentLine } from '../src/report.ts';
 import { runBench } from '../src/runner.ts';
 import { detectSandbox } from '../src/sandbox.ts';
 import { loadTasks, TASKS_DIR } from '../src/tasks.ts';
@@ -103,6 +103,16 @@ test('Claude Code trials running side by side are given shares of the spending l
   assert.deepEqual([results.length, spent], [3, 0.75]);
   const budgets = (await fs.readFile(log, 'utf8')).trim().split('\n').map((line) => Number(/--max-budget-usd (\S+)/.exec(line)![1]));
   assert.deepEqual(budgets, [1, 1, 1]);
+});
+
+test('a total that lacks the cost of a stopped agent is shown as a minimum', { skip }, async () => {
+  const binary = path.join(dir, 'slow-claude');
+  await fs.writeFile(binary, `#!/bin/sh\ncat > /dev/null\n[ "$5" = slow ] && sleep 30\necho '{"is_error":false,"result":"done","num_turns":1,"total_cost_usd":0.25}'\n`, { mode: 0o755 });
+  const config = parseConfig({ maxCostUsd: 3, trials: 1, trialTimeoutSec: 3, models: [...['slow', 'quick'].map((model) => ({ id: model, provider: 'claude-code', model, binary })), { id: 'null', provider: 'scripted', model: 'null' }] });
+  const { spent, unpriced, results } = await runBench('minimum', path.join(dir, 'minimum'), config, await loadTasks(['money-split']), () => {});
+  assert.deepEqual(results.map((r) => [r.modelId, r.stop, r.costUsd]).sort(), [['null', 'finished', null], ['quick', 'finished', 0.25], ['slow', 'timeout', null]]);
+  assert.equal(spentLine(spent, unpriced), 'Spent so far: at least $0.25. 1 trial ended without reporting a cost, which the spending limit cannot count.');
+  assert.equal(spentLine(0, 0), 'Spent so far: $0');
 });
 
 test('continuing a run repeats only the trials that were not scored', { skip }, async () => {

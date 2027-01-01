@@ -116,7 +116,7 @@ export async function runTrial(job: Job, config: BenchConfig, budget: Budget, ba
   return { result, steps, changes: diff };
 }
 
-export interface BenchSummary { results: TrialResult[]; notStarted: number; errors: number; spent: number }
+export interface BenchSummary { results: TrialResult[]; notStarted: number; errors: number; spent: number; /** Attempts whose cost is unknown, which `spent` therefore lacks. */ unpriced: number }
 
 export async function runBench(runId: string, runDir: string, config: BenchConfig, tasks: Task[], log: (line: string) => void): Promise<BenchSummary> {
   const journal = new Journal(runDir);
@@ -167,5 +167,7 @@ async function runLocked(journal: Journal, runId: string, config: BenchConfig, t
     const reasons = [...new Set(failed.map((r) => r.error?.split('\n')[0]?.slice(0, 200) ?? 'no reason was given'))];
     log(`${failed.length} ${failed.length === 1 ? 'trial' : 'trials'} could not run and ${failed.length === 1 ? 'is' : 'are'} not scored: ${reasons.slice(0, 3).join('; ')}${reasons.length > 3 ? `; and ${reasons.length - 3} more reasons` : ''}. Run the same command again to retry.`);
   }
-  return { results, notStarted, errors: failed.length, spent: budget.spent };
+  const controls = new Set(config.models.filter((model) => model.provider === 'scripted').map((model) => model.id));
+  const unpriced = (await journal.attempts()).filter((r) => r.costUsd === null && !controls.has(r.modelId)).length;
+  return { results, notStarted, errors: failed.length, spent: budget.spent, unpriced };
 }
