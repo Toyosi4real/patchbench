@@ -34,6 +34,10 @@ export function parseConfig(raw: unknown): BenchConfig {
   for (const key of ['trialTimeoutSec', 'commandTimeoutSec', 'maxCostUsd'] as const) {
     if (typeof config[key] !== 'number' || !(config[key] > 0)) problems.push(`${key} must be a positive number`);
   }
+  for (const key of ['trialTimeoutSec', 'commandTimeoutSec'] as const) {
+    // Timers hold at most 2^31 milliseconds. Anything longer would run out at once instead of never.
+    if (config[key] > 2_000_000) problems.push(`${key} must be at most 2000000, which is 23 days`);
+  }
   for (const key of unknownKeys(raw as object, ['models', 'maxCostUsd', ...Object.keys(DEFAULTS)])) problems.push(`unknown setting "${key}"`);
   if (!Array.isArray(config.models) || config.models.length === 0) problems.push('models must be a non-empty list');
   const ids = new Set<string>();

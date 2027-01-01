@@ -486,6 +486,8 @@ test('config rejects unsafe or ambiguous settings', () => {
   assert.throws(parse({ models: [{ ...spec, id: '../x' }] }), /may only use/);
   assert.throws(parse({ models: [{ ...spec, id: 56 }] }), /model id 56 must be text, and may only use/);
   assert.throws(parse({ trials: 0 }), /trials/);
+  assert.throws(parse({ commandTimeoutSec: 9_999_999 }), /commandTimeoutSec must be at most 2000000/);
+  assert.doesNotThrow(parse({ trialTimeoutSec: 86_400 }));
   assert.throws(parse({ models: [{ ...spec, pricing: { input: 1, output: -10 } }] }), /pricing output/);
   assert.throws(parse({ models: [{ ...spec, pricing: { input: '1', output: 10 } }] }), /pricing input/);
   assert.throws(parse({ models: [{ ...spec, pricing: { ...pricing, long: { above: 100, input: 5, output: 50, cacheRead: -1 } } }] }), /pricing long cacheRead/);
