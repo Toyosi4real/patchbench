@@ -443,6 +443,9 @@ test('a manifest or trace cut short by an interruption is handled, and none is l
   await fs.writeFile(path.join(journal.dir, 'manifest.json'), '{ "version": 1,');
   await assert.rejects(journal.manifest(), /manifest\.json is damaged/);
   await assert.rejects(journal.open(manifest()), /manifest\.json is damaged .* new --run name/);
+  // With the manifest gone, new results would be mixed with ones made under unknown settings.
+  await fs.rm(path.join(journal.dir, 'manifest.json'));
+  await assert.rejects(journal.open(manifest()), /cut-short holds results but no manifest\.json.* new --run name/);
 });
 
 test('saved results that cannot be read are an error, not an empty run that would be paid for again', async () => {

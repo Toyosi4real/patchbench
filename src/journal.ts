@@ -99,6 +99,8 @@ export class Journal {
     if (earlier && fingerprint(earlier) !== fingerprint(manifest)) {
       throw new Error(`${whatChanged(earlier, manifest)} since this run started. Use a new --run name so results stay comparable.`);
     }
+    // Without the manifest nobody can tell which settings and task versions these results were made with.
+    if (!earlier && (await this.attempts()).length) throw new Error(`${this.dir} holds results but no manifest.json, so they cannot be continued. Restore that file, or use a new --run name.`);
     // Continuing a run keeps the date it started, which is the date its report shows.
     await writeWhole(file, JSON.stringify({ ...manifest, createdAt: earlier?.createdAt ?? manifest.createdAt }, null, 2));
   }
