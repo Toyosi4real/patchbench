@@ -260,6 +260,29 @@ test('Anthropic client streams, and sends thinking blocks back unchanged', async
   s.close();
 });
 
+test('an Anthropic reply that breaks off halfway is asked for again, a few times at most', async () => {
+  const reply = async (whole: (count: number) => boolean) => {
+    const s = await serve((_b, n, res) => {
+      res.setHeader('content-type', 'text/event-stream');
+      const send = (type: string, data: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+      send('message_start', { message: { id: 'm1', type: 'message', role: 'assistant', model: 'm', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 7, output_tokens: 1 } } });
+      send('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
+      send('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'done' } });
+      if (!whole(n)) { send('error', { error: { type: 'overloaded_error', message: 'Overloaded' } }); return void res.end(); }
+      send('content_block_stop', { index: 0 });
+      send('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 9 } });
+      send('message_stop', {});
+      res.end();
+    });
+    const c = new AnthropicConversation(spec, 's', 'p', new Anthropic({ apiKey: 'test', baseURL: s.url, maxRetries: 0 }), 1);
+    try { return { text: (await c.next(null, new AbortController().signal)).text, asked: s.bodies.length }; } catch (error) { return { text: (error as Error).message, asked: s.bodies.length }; } finally { s.close(); }
+  };
+  assert.deepEqual(await reply((n) => n === 2), { text: 'done', asked: 2 });
+  const never = await reply(() => false);
+  assert.match(never.text, /^The reply broke off 3 times\. .*Overloaded/);
+  assert.equal(never.asked, 3);
+});
+
 test('time spent waiting for a failing Anthropic API is not held against the model', async () => {
   const run = async (handler: (stop: () => void, res: http.ServerResponse) => void) => {
     const time = new AbortController();
