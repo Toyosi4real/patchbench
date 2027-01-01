@@ -70,6 +70,9 @@ test('too few tasks or trials is reported as not enough evidence, never as a reg
   const plenty = compareRuns(run('before', each(12, [15, 15])), run('after', each(12, [15, 15])));
   assert.equal(plenty.verdict, 'holds');
   assert.equal(exitCode(plenty, true), 0);
+  // The bound is 2.4 points, so a drop of 2.2 is not ruled out: what is claimed is rounded up, never down.
+  near(plenty.pairs[0]!.overall!.interval.low, -0.0241, 1e-4);
+  assert.match(plenty.pairs[0]!.explanation, /A drop of more than 3 points is ruled out/);
   assert.equal(compareRuns(run('before', each(12, [15, 15])), run('after', each(12, [15, 15])), { clearWithin: 1 }).verdict, 'inconclusive');
 });
 

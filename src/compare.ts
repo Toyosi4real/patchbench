@@ -332,7 +332,7 @@ function comparePair(baseline: Side, candidate: Side, baseId: string, candId: st
     explanation = `${counts} ${many(rose, 'task')} rose and ${fell} fell. If nothing had changed, a rise this consistent would be seen with ${pEquals(test.higher)}.`;
   } else if (verdict === 'holds') {
     headline = 'No regression found';
-    explanation = `${counts} A drop of more than ${pointSize(Math.min(0, interval.low))} points is ruled out at ${confidence} confidence, which is inside the ${options.clearWithin} point allowance.`;
+    explanation = `${counts} A drop of more than ${Math.ceil(Math.max(0, -interval.low * 100) - 1e-9)} points is ruled out at ${confidence} confidence, which is inside the ${options.clearWithin} point allowance.`;
   } else if (difference < 0) {
     const allowed = test.lower < options.alpha;
     headline = allowed ? `Not enough evidence: a ${pointSize(difference)} point drop, within the ${options.maxDrop} allowed` : `Not enough evidence: the ${pointSize(difference)} point drop could be chance`;
