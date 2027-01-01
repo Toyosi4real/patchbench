@@ -149,6 +149,13 @@ test('cleans up background processes when the command returns', { skip }, async 
   assert.ok(Date.now() - started < 3000);
 });
 
+test('a program that detached itself and kept the output open cannot hold up the bench', { skip }, async () => {
+  const started = Date.now();
+  const r = await sh(`node -e 'const c = require("child_process").spawn("sleep", ["20"], { detached: true, stdio: "inherit" }); c.unref(); console.log("started")'`);
+  assert.deepEqual([r.code, r.timedOut, r.output], [0, false, 'started\n']);
+  assert.ok(Date.now() - started < 9000);
+});
+
 test('caps runaway output', { skip }, async () => {
   const r = await sh('yes | head -c 5000000');
   assert.equal(r.truncated, true);

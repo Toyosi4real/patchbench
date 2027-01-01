@@ -112,6 +112,8 @@ export function killLiveGroups(): void {
 }
 
 const MAX_OUTPUT = 200_000;
+/** How long the output of a command that has ended may take to arrive. */
+const PIPE_GRACE_MS = 2_000;
 
 export async function runSandboxed(
   argv: string[], spec: SandboxSpec, timeoutMs: number, signal?: AbortSignal,
@@ -154,11 +156,18 @@ export async function runSandboxed(
     if (signal?.aborted) onAbort(); else signal?.addEventListener('abort', onAbort, { once: true });
     child.stdout.on('data', collect);
     child.stderr.on('data', collect);
+    let pipes: NodeJS.Timeout | undefined;
     // On exit, kill background children too. They may hold the pipes open and outlive the command.
-    child.on('exit', killGroup);
+    // One that left the process group survives that, and waiting for it to let go of the pipes could take for ever.
+    child.on('exit', () => {
+      killGroup();
+      clearTimeout(timer);
+      pipes = setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, PIPE_GRACE_MS);
+    });
     child.on('error', (error) => { clearTimeout(timer); reject(error); });
     child.on('close', (code) => {
       clearTimeout(timer);
+      clearTimeout(pipes);
       signal?.removeEventListener('abort', onAbort);
       resolve({ code, output: Buffer.concat(chunks).toString('utf8'), timedOut, truncated });
     });
