@@ -1,5 +1,7 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 /** Finder drops .DS_Store into any folder it shows, which would otherwise count as an edit to the task. */
 const IGNORED = new Set(['node_modules', '.git', '.DS_Store']);
@@ -44,13 +46,17 @@ export async function confine(root: string, requested: string): Promise<string> 
   return path.join(real, path.relative(existing, target));
 }
 
-/** Relative paths of regular files, sorted. Symlinks are never followed. */
+/** Folders can be nested until the system refuses to open them by path. No source file is anywhere near this deep. */
+const MAX_PATH_BYTES = 512;
+
+/** Relative paths of regular files, sorted. Symlinks are never followed, and anything nested absurdly deep is passed over. */
 export async function listFiles(root: string): Promise<string[]> {
   const out: string[] = [];
   const walk = async (dir: string): Promise<void> => {
     for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
       if (IGNORED.has(entry.name)) continue;
       const full = path.join(dir, entry.name);
+      if (Buffer.byteLength(path.relative(root, full)) > MAX_PATH_BYTES) continue;
       if (entry.isDirectory()) await walk(full);
       else if (entry.isFile()) out.push(path.relative(root, full).split(path.sep).join('/'));
     }
@@ -75,7 +81,11 @@ export async function unlock(target: string): Promise<void> {
 
 export async function removeTree(dir: string): Promise<void> {
   await unlock(dir);
-  await fs.rm(dir, { recursive: true, force: true });
+  await fs.rm(dir, { recursive: true, force: true }).catch(async (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENAMETOOLONG') throw error;
+    // Node deletes by full path, which a deep enough tree makes too long. rm steps into each folder instead.
+    await promisify(execFile)('/bin/rm', ['-rf', dir]);
+  });
 }
 
 export type Snapshot = Map<string, string>;

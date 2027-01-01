@@ -240,6 +240,17 @@ test('a test file that could not run says why, and one that quits quietly does n
   assert.deepEqual(await errors('export const allocate = 1; process.exit(0);'), [silent]);
 });
 
+test('folders nested deeper than a path can be long are passed over and still deleted', { skip }, async () => {
+  const deep = path.join(root, 'deep');
+  const inside = path.join(deep, 'ws');
+  await fs.mkdir(inside, { recursive: true });
+  const dig = 'name=$(printf "a%.0s" $(seq 1 200)); echo kept > kept.txt; for i in $(seq 1 25); do mkdir $name && cd -P $name 2>/dev/null; done; echo hi > bottom.txt; echo $i';
+  assert.match((await runSandboxed(['/bin/sh', '-c', dig], { writable: [inside], hidden: [root] }, 10_000)).output, /25\n$/);
+  assert.deepEqual([...await snapshot(inside)], [['kept.txt', 'kept\n']]);
+  await removeTree(deep);
+  await assert.rejects(fs.lstat(deep), { code: 'ENOENT' });
+});
+
 test('files a command locked with chmod can still be read back and deleted', { skip }, async () => {
   const locked = path.join(root, 'locked/ws');
   await fs.mkdir(locked, { recursive: true });
