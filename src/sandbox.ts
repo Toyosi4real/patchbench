@@ -65,6 +65,10 @@ export function seatbeltProfile(spec: SandboxSpec): string {
     '(deny appleevent-send)',
     '(deny signal)',
     '(allow signal (target same-sandbox))',
+    // macOS lets a program read the environment of any other process of the same user, and the bench's own holds API keys.
+    // Either rule alone leaves that open.
+    '(deny process-info* (target others))',
+    '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
     '(deny file-write*)',
     // Temporary folders are hidden whole: they hold other runs' trials and whatever else the machine keeps there.
     // So are every user's files and the other disks, not only this user's home folder.

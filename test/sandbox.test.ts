@@ -116,6 +116,20 @@ test('does not pass on environment secrets', { skip }, async () => {
   assert.doesNotMatch(r.output, /sk-very-secret/);
 });
 
+test('cannot read the environment of other processes, such as the keys of the bench itself', { skip: process.platform !== 'darwin' && 'macOS only' }, async () => {
+  const victim = spawn(process.execPath, ['-e', 'console.log("up"); setTimeout(() => {}, 60_000)'], { env: { BENCH_KEY: 'sk-secret' }, stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    await new Promise((resolve) => victim.stdout.once('data', resolve));
+    // The call ps makes, for the arguments and environment of a process. ps itself cannot start in the sandbox.
+    const probe = (selector: number) => `my $b = "\\0" x 300000; my $n = pack("Q", 300000); my $what = pack("i3", 1, ${selector}, ${victim.pid}); syscall(202, $what, 3, $b, $n, 0, 0); print $b =~ /BENCH_KEY=([-\\w]+)/ ? "found $1" : "nothing";`;
+    for (const selector of [38, 49]) {
+      const script = probe(selector);
+      assert.match(execFileSync('/usr/bin/perl', ['-e', script], { encoding: 'utf8' }), /found sk-secret/, 'the probe works outside the sandbox');
+      assert.equal((await runSandboxed(['/usr/bin/perl', '-e', script], spec, 10_000)).output, 'nothing');
+    }
+  } finally { victim.kill('SIGKILL'); }
+});
+
 test('cannot signal processes outside the sandbox', { skip }, async () => {
   assert.notEqual((await sh(`kill -0 ${process.pid}`)).code, 0);
 });
