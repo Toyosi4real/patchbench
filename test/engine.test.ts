@@ -172,6 +172,15 @@ test('OpenAI-compatible client does not retry a rejected request', async () => {
   s.close();
 });
 
+test('OpenAI-compatible client says when nothing is listening at the address it was given', async () => {
+  const s = await serve(() => {});
+  await new Promise((resolve) => { s.close(); setTimeout(resolve, 50); });
+  // By name, so that both address families are tried, which is where the system's own message is empty.
+  const baseUrl = s.url.replace('127.0.0.1', 'localhost');
+  await assert.rejects(new OpenAICompatibleConversation({ ...spec, baseUrl }, 's', 'p', 1).next(null, new AbortController().signal),
+    { message: `Gave up after 5 attempts. Nothing answers at ${baseUrl}. Is the server running?` });
+});
+
 test('OpenAI-compatible client reads an error sent inside a 200 response, and retries one that may pass', async () => {
   const json = (res: http.ServerResponse, body: object) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body)); };
   const busy = await serve((_b, n, res) => json(res, n === 1 ? { error: { message: 'upstream is overloaded', code: 529 } } : { choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] }));

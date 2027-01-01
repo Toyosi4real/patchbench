@@ -40,6 +40,14 @@ export function parseToolCall(call: WireToolCall): ToolCall {
   }
 }
 
+/** A refused connection to localhost, tried over IPv4 and IPv6, arrives as an error with an empty message. */
+function connectionProblem(error: unknown, baseUrl: string): string {
+  const { code, message } = error as NodeJS.ErrnoException;
+  if (code === 'ECONNREFUSED') return `Nothing answers at ${baseUrl}. Is the server running?`;
+  if (code === 'ENOTFOUND') return `The server in ${baseUrl} was not found. Check baseUrl and the network connection`;
+  return message || code || String(error);
+}
+
 /** Any server that speaks the Chat Completions format: OpenAI, OpenRouter, Ollama, vLLM and others. */
 export class OpenAICompatibleConversation implements Conversation {
   readonly #spec: ModelSpec;
@@ -102,7 +110,7 @@ export class OpenAICompatibleConversation implements Conversation {
         retryAfterMs = Number(response.retryAfter ?? 0) * 1000 || 0;
       } catch (error) {
         if (error instanceof FatalError || signal.aborted) throw error;
-        failure = error instanceof Error ? error.message : String(error);
+        failure = connectionProblem(error, this.#spec.baseUrl!);
       }
       if (attempt === MAX_ATTEMPTS) throw new Error(`Gave up after ${attempt} attempts. ${failure!}`);
       const backoff = this.#baseDelayMs * 2 ** (attempt - 1) * (0.5 + Math.random());
