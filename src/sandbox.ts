@@ -10,6 +10,8 @@ export interface SandboxSpec {
   readable?: string[];
   /** Directories it must not read. Home folders, other disks and the temporary folders are always hidden. */
   hidden: string[];
+  /** Files and folders inside a writable directory that may be read but not changed. They must exist. */
+  locked?: string[];
 }
 
 export interface CommandResult {
@@ -80,6 +82,7 @@ export function seatbeltProfile(spec: SandboxSpec): string {
     // The folders themselves must stay what they are. Replaced by a link to somewhere else, the next
     // command, and the file tools outside the sandbox, would be let into whatever the link points to.
     `(deny file-write* ${spec.writable.map((p) => `(literal ${JSON.stringify(real(p))})`).join(' ')})`,
+    ...(spec.locked?.length ? [`(deny file-write* ${all(spec.locked)})`] : []),
   ].join('\n');
 }
 
@@ -91,6 +94,8 @@ export function bubblewrapArgs(spec: SandboxSpec): string[] {
   args.push('--ro-bind', node, node);
   for (const dir of spec.readable ?? []) args.push('--ro-bind', real(dir), real(dir));
   for (const dir of spec.writable) args.push('--bind', real(dir), real(dir));
+  // After the folders that hold them, so the later mount is the one that counts.
+  for (const item of spec.locked ?? []) args.push('--ro-bind', real(item), real(item));
   return [...args, '--chdir', real(spec.writable[0]!)];
 }
 

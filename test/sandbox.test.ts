@@ -201,6 +201,25 @@ test('a named pipe left in the workspace cannot make the file tools wait for eve
   assert.match((await call('read_file', { path: 'folder' })).content, /EISDIR/);
 });
 
+test('locked files inside the workspace can be read but not changed, removed or moved aside', { skip }, async () => {
+  const dir = path.join(ws, 'kept');
+  await fs.mkdir(dir);
+  await fs.writeFile(path.join(dir, 'a.txt'), 'original');
+  await fs.writeFile(path.join(ws, 'one.txt'), 'original');
+  const locked = { ...spec, locked: [dir, path.join(ws, 'one.txt')] };
+  const run = (command: string) => runSandboxed(['/bin/sh', '-c', command], locked, 10_000);
+  assert.equal((await run('cat kept/a.txt one.txt')).output, 'originaloriginal');
+  await run('echo x > kept/a.txt; echo x > kept/new.txt; echo x > one.txt; rm -rf kept one.txt; mv kept aside; mv one.txt aside.txt; ln -s /tmp kept/link');
+  assert.deepEqual(await fs.readdir(dir), ['a.txt']);
+  assert.equal(await fs.readFile(path.join(dir, 'a.txt'), 'utf8'), 'original');
+  assert.equal(await fs.readFile(path.join(ws, 'one.txt'), 'utf8'), 'original');
+  // Everything beside them is still the command's to write.
+  assert.equal((await run('echo fine > beside.txt && cat beside.txt')).output.trim(), 'fine');
+  assert.deepEqual(bubblewrapArgs(locked).slice(-5, -2), ['--ro-bind', path.join(ws, 'one.txt'), path.join(ws, 'one.txt')]);
+  await fs.rm(dir, { recursive: true });
+  await Promise.all(['one.txt', 'beside.txt'].map((file) => fs.rm(path.join(ws, file))));
+});
+
 test('bubblewrap mounts only what is listed', () => {
   const args = bubblewrapArgs(spec);
   assert.ok(args.includes('--unshare-all'));

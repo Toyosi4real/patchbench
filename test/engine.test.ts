@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
 import { runAgent } from '../src/agent.ts';
 import { loadConfig, parseConfig } from '../src/config.ts';
-import { classify, gradeAlone, matchOutcomes } from '../src/grader.ts';
+import { canaryState, classify, distrust, gradeAlone, matchOutcomes } from '../src/grader.ts';
 import { Journal, type Manifest } from '../src/journal.ts';
 import { Budget, requestCost } from '../src/pricing.ts';
 import { AnthropicConversation } from '../src/providers/anthropic.ts';
@@ -322,6 +322,31 @@ test('a missing, skipped or failed test is never a pass', () => {
   const line = (name: string, passed: boolean) => JSON.stringify({ name, passed });
   const out = matchOutcomes(['a', 'b', 'c'], 'hidden', [line('a', true), 'noise', '{broken', line('b', false), line('b', true)].join('\n'), false);
   assert.deepEqual(out.map((t) => t.passed), [true, false, false]);
+});
+
+test('a result counts only from the test file, and a run is believed only if the check that must fail did fail', () => {
+  const line = (name: string, passed: boolean, file: string, error?: string) => JSON.stringify({ name, passed, file, error });
+  const file = 'hidden/hidden.test.mjs';
+  const must = 'the grader expects this check to fail\n\n1 !== 2\n';
+  // Declared somewhere else, a pass fails the name it took, even when the real test passed too.
+  const mixed = matchOutcomes(['a', 'b'], 'hidden', [line('a', true, file), line('a', true, 'src/x.mjs'), line('b', true, file)].join('\n'), false, file);
+  assert.deepEqual(mixed.map((t) => t.passed), [false, true]);
+  assert.match(mixed[0]!.error!, /declared in src\/x\.mjs, not in the test file/);
+  assert.match(matchOutcomes(['a'], 'hidden', JSON.stringify({ name: 'a', passed: true }), false, file)[0]!.error!, /declared in somewhere unknown/);
+
+  assert.equal(canaryState([line('a', true, file), line('check', false, file, must)].join('\n'), 'check', file), 'failed');
+  assert.equal(canaryState(line('a', true, file), 'check', file), 'missing');
+  assert.equal(canaryState(line('check', false, 'src/x.mjs', must), 'check', file), 'missing');       // forged from elsewhere
+  assert.equal(canaryState(line('check', true, file), 'check', file), 'passed');
+  assert.equal(canaryState(line('check', false, file, 'some other failure'), 'check', file), 'passed');   // it did not get as far as the assertion
+  assert.equal(canaryState([line('check', false, file, must), line('check', true, file)].join('\n'), 'check', file), 'passed');
+
+  const all = [{ name: 'a', suite: 'hidden' as const, passed: true }, { name: 'b', suite: 'hidden' as const, passed: true }];
+  const some = [all[0]!, { ...all[1]!, passed: false, error: 'wrong' }];
+  assert.deepEqual(distrust(all, 'failed'), all);
+  assert.deepEqual(distrust(all, 'missing').map((t) => [t.passed, t.error!.split(':')[0]]), [[false, 'Not trusted'], [false, 'Not trusted']]);
+  assert.deepEqual(distrust(some, 'missing'), some, 'a crash or a hang already shows as failures, and what passed before it stands');
+  assert.deepEqual(distrust(some, 'passed').map((t) => t.passed), [false, false]);
 });
 
 test('tests silenced by a hang are run alone, which can add detail but never a solve', async () => {
